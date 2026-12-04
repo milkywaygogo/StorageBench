@@ -1,0 +1,8 @@
+/dev/sda rotational=1 scheduler=[none] mq-deadline  discard_max=4294966784 model=Virtual Disk    
+/dev/sdb rotational=1 scheduler=[none] mq-deadline  discard_max=4294966784 model=Virtual Disk    
+/dev/sdc rotational=1 scheduler=[none] mq-deadline  discard_max=4294966784 model=Virtual Disk    
+/dev/sdd rotational=1 scheduler=[none] mq-deadline  discard_max=4294966784 model=Virtual Disk    
+/dev/sdg rotational=1 scheduler=[none] mq-deadline  discard_max=4294966784 model=Virtual Disk    
+/dev/sdh rotational=1 scheduler=[none] mq-deadline  discard_max=4294966784 model=Virtual Disk    
+/dev/sdi rotational=1 scheduler=[none] mq-deadline  discard_max=4294966784 model=Virtual Disk    
+/dev/sdj rotational=1 scheduler=[none] mq-deadline  discard_max=4294966784 model=Virtual Disk    

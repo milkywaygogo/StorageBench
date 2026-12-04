@@ -1,0 +1,62 @@
+# Base setup for every node: RDMA tools, a Soft-RoCE device that survives reboots, and the
+# Prometheus node exporter (CPU / network / disk metrics on port 9100).
+#   ansible-playbook playbooks/base.yml                 all nodes
+#   ansible-playbook playbooks/base.yml --limit storage one group
+- name: Base node setup
+  hosts: all
+  become: true
+  vars:
+    softroce_netdev: eth0
+    softroce_dev: rxe0
+  tasks:
+    - name: Install RDMA tools and node exporter
+      ansible.builtin.apt:
+        name: [rdma-core, ibverbs-utils, rdmacm-utils, perftest, iperf3, prometheus-node-exporter]
+        update_cache: true
+
+    - name: Copy Soft-RoCE scripts
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: /opt/softroce/
+        mode: "0755"
+      with_fileglob: "{{ playbook_dir }}/../../softroce/*.sh"
+
+    - name: Install the service that creates the Soft-RoCE device at boot
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/softroce.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Soft-RoCE device {{ softroce_dev }} on {{ softroce_netdev }}
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          Environment=NETDEV={{ softroce_netdev }} RXE={{ softroce_dev }}
+          ExecStart=/opt/softroce/02_setup_rxe.sh
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Reload systemd
+
+    - name: Apply handlers now
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable and start Soft-RoCE and the node exporter
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop: [softroce.service, prometheus-node-exporter.service]
+
+    - name: Verify RDMA loopback
+      ansible.builtin.command: /opt/softroce/03_verify.sh
+      environment: { NETDEV: "{{ softroce_netdev }}", RXE: "{{ softroce_dev }}" }
+      changed_when: false
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true

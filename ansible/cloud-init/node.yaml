@@ -1,0 +1,46 @@
+#cloud-config
+# First-boot setup for every new scale-set instance. Pass this file as the scale set's "custom data".
+# It makes a fresh instance RDMA-ready without anyone logging in:
+#   1. installs RDMA tools and the metrics exporter
+#   2. creates the Soft-RoCE device now and on every boot
+# SSH access is not handled here: the scale set's own SSH key setting already installs
+# the control node's public key (~/.ssh/id_ed25519.pub) on every instance.
+# Everything else (FoundationDB, 3FS, benchmarks) is deployed afterwards with Ansible.
+# Optional: add an SSH public key for the default admin user. Not needed when the scale set's
+# SSH key setting already installs your key. To use it, uncomment both lines and replace the
+# key with the output of:  cat ~/.ssh/id_ed25519.pub
+# ssh_authorized_keys:
+#   - ssh-ed25519 AAAA...your-public-key... your-label
+
+package_update: true
+packages:
+  - rdma-core
+  - ibverbs-utils
+  - rdmacm-utils
+  - perftest
+  - iperf3
+  - prometheus-node-exporter
+write_files:
+  - path: /usr/local/sbin/softroce-up
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      # NETDEV: the interface that carries the private IP (eth0 on Azure)
+      NETDEV=${NETDEV:-eth0}
+      modprobe rdma_rxe || exit 1
+      rdma link show rxe0/1 >/dev/null 2>&1 || rdma link add rxe0 type rxe netdev "$NETDEV"
+  - path: /etc/systemd/system/softroce.service
+    content: |
+      [Unit]
+      Description=Soft-RoCE device rxe0
+      After=network-online.target
+      Wants=network-online.target
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/local/sbin/softroce-up
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - systemctl daemon-reload
+  - systemctl enable --now softroce.service

@@ -1,0 +1,3 @@
+[submodule "3FS"]
+	path = 3FS
+	url = https://github.com/milkywaygogo/3FS.git

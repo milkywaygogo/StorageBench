@@ -1,0 +1,193 @@
+# Deploy a Ceph cluster with cephadm and mount CephFS on the control node.
+#   ansible-playbook playbooks/fs-common.yml      (once, first)
+#   ansible-playbook playbooks/ceph-deploy.yml
+# Layout: monitor + manager on the control node; one OSD per data disk on every storage node;
+# metadata servers on storage nodes; CephFS mounted at {{ fs_mount_root }}/cephfs with the kernel client.
+# Safe to re-run. Only ever uses data disks that are completely empty. Remove with ceph-teardown.yml.
+- name: Ceph packages
+  hosts: all
+  become: true
+  tasks:
+    - name: Install cephadm (and the ceph CLI + mount helper on the control node)
+      ansible.builtin.apt:
+        # python3-ceph-common: Ubuntu's cephadm package needs it but does not declare the dependency.
+        name: "{{ ['cephadm', 'python3-ceph-common'] + (['ceph-common'] if inventory_hostname in groups['control'] else []) }}"
+        update_cache: true
+
+- name: Check and prepare data disks
+  hosts: storage
+  become: true
+  tasks:
+    - ansible.builtin.import_tasks: tasks/find-data-disks.yml
+
+    - name: Is Ceph already on this node?
+      ansible.builtin.stat: { path: /var/lib/ceph }
+      register: ceph_dir
+
+    - name: Require the expected number of data disks, all empty on first deploy
+      ansible.builtin.assert:
+        that:
+          - data_disks | length == data_disks_expected
+          - ceph_dir.stat.exists or (empty_data_disks | length == data_disks_expected)
+        fail_msg: "Expected {{ data_disks_expected }} empty data disks; found {{ data_disks }}, empty: {{ empty_data_disks }}"
+
+    # Azure presents these SSD-backed disks as "rotational". Ceph then applies hard-disk tuning.
+    - name: Mark data disks as non-rotational (udev rule)
+      when: ceph_disks_are_ssd | bool
+      ansible.builtin.copy:
+        dest: /etc/udev/rules.d/61-fsbench-data-disks.rules
+        mode: "0644"
+        content: |
+          # Managed by Ansible (ceph-deploy.yml): data disks are SSD-backed, tell the kernel so.
+          {% for d in data_disks %}
+          ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="{{ d | basename }}", ATTR{queue/rotational}="0"
+          {% endfor %}
+      register: udev_rule
+
+    - name: Apply udev rule
+      when: udev_rule is changed
+      ansible.builtin.shell: udevadm control --reload && udevadm trigger --subsystem-match=block --action=change && udevadm settle
+
+- name: Bootstrap the cluster
+  hosts: control
+  become: true
+  tasks:
+    - name: Is the cluster already bootstrapped?
+      ansible.builtin.stat: { path: /etc/ceph/ceph.conf }
+      register: ceph_conf
+
+    - name: Make sure the configuration directory exists
+      ansible.builtin.file: { path: /etc/ceph, state: directory, mode: "0755" }
+
+    - name: Bootstrap (first monitor and manager on this node)
+      when: not ceph_conf.stat.exists
+      ansible.builtin.command: >-
+        cephadm --image {{ ceph_image }} bootstrap --mon-ip {{ ansible_facts.default_ipv4.address }}
+        --ssh-user {{ ceph_ssh_user }} --skip-monitoring-stack --skip-dashboard
+      # Ceph's own Prometheus/Grafana/node-exporter are skipped: playbooks/monitoring.yml already provides them.
+
+    - name: Read the cluster's SSH public key
+      ansible.builtin.slurp: { src: /etc/ceph/ceph.pub }
+      register: ceph_pub
+
+- name: Let the cluster manage the storage nodes
+  hosts: storage
+  tasks:
+    - name: Authorise the cluster's SSH key
+      ansible.posix.authorized_key:
+        user: "{{ ceph_ssh_user }}"
+        key: "{{ hostvars[groups['control'][0]].ceph_pub.content | b64decode }}"
+
+- name: Build the cluster and the file system
+  hosts: control
+  become: true
+  vars:
+    storage_hostnames: "{{ groups['storage'] | map('extract', hostvars, ['ansible_facts', 'hostname']) | list }}"
+    osd_total: "{{ groups['storage'] | length * data_disks_expected }}"
+    mount_point: "{{ fs_mount_root }}/cephfs"
+    info_dir: "{{ bench_results_dir }}/cephfs"
+  tasks:
+    - name: Keep monitor and manager on the control node only
+      ansible.builtin.command: ceph orch apply {{ item }} --placement={{ ansible_facts.hostname }}
+      loop: [mon, mgr]
+      changed_when: false
+
+    - name: Add storage nodes
+      ansible.builtin.command: >-
+        ceph orch host add {{ hostvars[item].ansible_facts.hostname }}
+        {{ hostvars[item].ansible_facts.default_ipv4.address }} --labels osd
+      loop: "{{ groups['storage'] }}"
+      changed_when: false
+
+    - name: Set the default number of copies
+      ansible.builtin.command: ceph config set global osd_pool_default_size {{ ceph_replicas }}
+      changed_when: false
+
+    - name: Write the OSD spec (one OSD per data disk, chosen by size)
+      ansible.builtin.copy:
+        dest: /etc/ceph/osd-spec.yml
+        mode: "0644"
+        content: |
+          service_type: osd
+          service_id: bench
+          placement:
+            label: osd
+          spec:
+            data_devices:
+              size: "{{ data_disk_min_gb }}G:{{ data_disk_max_gb }}G"
+
+    - name: Apply the OSD spec
+      ansible.builtin.command: ceph orch apply -i /etc/ceph/osd-spec.yml
+      changed_when: false
+
+    - name: Wait for all {{ osd_total }} OSDs to be up and in
+      ansible.builtin.command: ceph osd stat -f json
+      register: osd_stat
+      changed_when: false
+      until: >-
+        (osd_stat.stdout | from_json).num_up_osds | int == osd_total | int and
+        (osd_stat.stdout | from_json).num_in_osds | int == osd_total | int
+      retries: 90
+      delay: 10
+
+    - name: List file systems
+      ansible.builtin.command: ceph fs ls -f json
+      register: fs_ls
+      changed_when: false
+
+    - name: Create the file system (pools + metadata servers on storage nodes)
+      when: ceph_fs_name not in (fs_ls.stdout | from_json | map(attribute='name') | list)
+      ansible.builtin.command: ceph fs volume create {{ ceph_fs_name }} --placement="2 label:osd"
+
+    - name: Fix the data pool's placement-group count (no resizing during benchmarks)
+      ansible.builtin.command: ceph osd pool set cephfs.{{ ceph_fs_name }}.data {{ item }}
+      loop:
+        - pg_autoscale_mode off
+        - pg_num {{ ceph_data_pg_num }}
+      changed_when: false
+
+    - name: Wait until every placement group is active+clean and the file system is active
+      ansible.builtin.shell: |
+        set -e
+        ceph status -f json | jq -e '.pgmap.num_pgs > {{ ceph_data_pg_num }} and (.pgmap.pgs_by_state | length == 1) and .pgmap.pgs_by_state[0].state_name == "active+clean"'
+        ceph fs status {{ ceph_fs_name }} -f json | jq -e '[.mdsmap[] | select(.state == "active")] | length >= 1'
+      register: ready
+      changed_when: false
+      until: ready.rc == 0
+      retries: 90
+      delay: 10
+
+    - name: Create the mount point
+      ansible.builtin.file: { path: "{{ mount_point }}", state: directory, mode: "0755" }
+
+    - name: Mount CephFS with the kernel client
+      ansible.posix.mount:
+        path: "{{ mount_point }}"
+        src: "{{ ansible_facts.default_ipv4.address }}:6789:/"
+        fstype: ceph
+        opts: "name=admin,fs={{ ceph_fs_name }}"
+        state: ephemeral
+
+    - name: Create a benchmark directory owned by the normal user
+      ansible.builtin.file:
+        path: "{{ mount_point }}/bench"
+        state: directory
+        owner: "{{ ceph_ssh_user }}"
+        mode: "0755"
+
+    - name: Collect cluster facts for the record
+      ansible.builtin.shell: |
+        for c in "versions" "status" "osd tree" "osd df" "osd pool ls detail" "fs status" "config dump"; do
+          echo "===== ceph $c"; ceph $c; echo
+        done
+        echo "===== rotational flag reported by OSDs"; ceph osd metadata | jq -r '.[] | "osd.\(.id) \(.hostname) rotational=\(.rotational) class=\(.default_device_class)"'
+        echo "===== mount"; grep " {{ mount_point }} " /proc/mounts
+      register: info
+      changed_when: false
+
+    - name: Save cluster facts next to the results
+      become: false
+      ansible.builtin.copy:
+        dest: "{{ info_dir }}/cluster-info.txt"
+        content: "{{ info.stdout }}\n"
+        mode: "0644"

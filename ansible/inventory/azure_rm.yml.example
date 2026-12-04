@@ -1,0 +1,15 @@
+# Dynamic inventory: asks Azure which VMs exist, so new scale-set instances appear automatically.
+# To use: copy to inventory/prod.azure_rm.yml (the name must end in azure_rm.yml), fill in the
+# resource group, then run:  ansible-inventory -i inventory/prod.azure_rm.yml --graph
+# Needs read access to Azure: a managed identity on this VM with the Reader role (auth_source: msi)
+# or "az login" (auth_source: cli). Untested here.
+plugin: azure.azcollection.azure_rm
+auth_source: msi
+include_vmss_resource_groups: [YOUR_RESOURCE_GROUP]   # Uniform-mode scale sets
+include_vm_resource_groups: [YOUR_RESOURCE_GROUP]     # plain VMs and Flexible-mode scale sets
+plain_host_names: true
+hostvar_expressions:
+  ansible_host: private_ipv4_addresses[0]
+conditional_groups:
+  storage: "(tags.role | default('')) == 'storage'"
+  control: "(tags.role | default('')) == 'control'"

@@ -1,0 +1,25 @@
+ WARNING: BW peak won't be measured in this run.
+---------------------------------------------------------------------------------------
+                    RDMA_Write BW Test
+ Dual-port       : OFF		Device         : rxe0
+ Number of qps   : 1		Transport type : IB
+ Connection type : RC		Using SRQ      : OFF
+ PCIe relax order: ON		Lock-free      : OFF
+ ibv_wr* API     : OFF		Using DDP      : OFF
+ TX depth        : 128
+ CQ Moderation   : 1
+ Mtu             : 1024[B]
+ Link type       : Ethernet
+ GID index       : 1
+ Max inline data : 0[B]
+ rdma_cm QPs	 : OFF
+ Data ex. method : Ethernet
+---------------------------------------------------------------------------------------
+ local address: LID 0000 QPN 0x0056 PSN 0xaeb511 RKey 0x003477 VAddr 0x007f659da79000
+ GID: 00:00:00:00:00:00:00:00:00:00:255:255:172:21:00:04
+ remote address: LID 0000 QPN 0x0055 PSN 0x433349 RKey 0x003509 VAddr 0x007a140963c000
+ GID: 00:00:00:00:00:00:00:00:00:00:255:255:172:21:00:04
+---------------------------------------------------------------------------------------
+ #bytes     #iterations    BW peak[Gb/sec]    BW average[Gb/sec]   MsgRate[Mpps]
+ 65536      60168            0.00               5.26   		     0.010028
+---------------------------------------------------------------------------------------

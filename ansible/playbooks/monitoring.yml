@@ -1,0 +1,141 @@
+# Central monitoring on the control node: Prometheus (collects metrics) + Grafana (dashboards).
+#   ansible-playbook playbooks/monitoring.yml
+# Re-run it after adding nodes to the inventory: the scrape list is rebuilt from it.
+# Both services listen on localhost only. View Grafana through an SSH tunnel:
+#   ssh -L 3000:localhost:3000 milkyway@<control-node>   then open http://localhost:3000
+- name: Monitoring server
+  hosts: control
+  become: true
+  vars:
+    exporter_port: 9100
+    grafana_ds_uid: prometheus
+    dashboard_dir: /var/lib/grafana/dashboards
+  tasks:
+    # ---------- Prometheus ----------
+    - name: Install Prometheus
+      ansible.builtin.apt:
+        name: prometheus
+        update_cache: true
+
+    - name: Listen on localhost only
+      ansible.builtin.lineinfile:
+        path: /etc/default/prometheus
+        regexp: "^ARGS="
+        line: 'ARGS="--web.listen-address=127.0.0.1:9090"'
+      notify: Restart prometheus
+
+    - name: Write scrape config from the inventory
+      ansible.builtin.copy:
+        dest: /etc/prometheus/prometheus.yml
+        mode: "0644"
+        content: |
+          # Managed by Ansible (playbooks/monitoring.yml). Edit the inventory, not this file.
+          global:
+            scrape_interval: 15s
+          scrape_configs:
+            - job_name: node
+              static_configs:
+          {% for h in groups['all'] | sort %}
+                - targets: ["{{ hostvars[h].ansible_host | default('localhost') }}:{{ exporter_port }}"]
+                  labels:
+                    instance: "{{ h }}"
+                    role: "{{ 'control' if h in groups['control'] else 'storage' }}"
+          {% endfor %}
+      notify: Restart prometheus
+
+    # ---------- Grafana ----------
+    - name: Add Grafana apt signing key
+      ansible.builtin.get_url:
+        url: https://apt.grafana.com/gpg.key
+        dest: /etc/apt/keyrings/grafana.asc
+        mode: "0644"
+
+    - name: Add Grafana apt repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/grafana.list
+        mode: "0644"
+        content: "deb [signed-by=/etc/apt/keyrings/grafana.asc] https://apt.grafana.com stable main\n"
+
+    - name: Install Grafana
+      ansible.builtin.apt:
+        name: grafana
+        update_cache: true
+
+    - name: Listen on localhost only
+      community.general.ini_file:
+        path: /etc/grafana/grafana.ini
+        section: server
+        option: http_addr
+        value: 127.0.0.1
+        mode: "0640"
+      notify: Restart grafana
+
+    - name: Connect Grafana to Prometheus
+      ansible.builtin.copy:
+        dest: /etc/grafana/provisioning/datasources/prometheus.yml
+        mode: "0644"
+        content: |
+          apiVersion: 1
+          datasources:
+            - name: Prometheus
+              uid: {{ grafana_ds_uid }}
+              type: prometheus
+              access: proxy
+              url: http://127.0.0.1:9090
+              isDefault: true
+      notify: Restart grafana
+
+    - name: Tell Grafana where dashboards live
+      ansible.builtin.copy:
+        dest: /etc/grafana/provisioning/dashboards/default.yml
+        mode: "0644"
+        content: |
+          apiVersion: 1
+          providers:
+            - name: default
+              type: file
+              options:
+                path: {{ dashboard_dir }}
+      notify: Restart grafana
+
+    - name: Create dashboard directory
+      ansible.builtin.file:
+        path: "{{ dashboard_dir }}"
+        state: directory
+        owner: grafana
+        group: grafana
+        mode: "0755"
+
+    - name: Download the "Node Exporter Full" dashboard (grafana.com ID 1860)
+      ansible.builtin.get_url:
+        url: https://grafana.com/api/dashboards/1860/revisions/latest/download
+        dest: "{{ dashboard_dir }}/node-exporter-full.json"
+        owner: grafana
+        group: grafana
+        mode: "0644"
+        force: false
+
+    - name: Point the dashboard at our data source
+      ansible.builtin.replace:
+        path: "{{ dashboard_dir }}/node-exporter-full.json"
+        regexp: '\$\{DS_PROMETHEUS\}'
+        replace: "{{ grafana_ds_uid }}"
+      notify: Restart grafana
+
+    - name: Enable and start services
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+        daemon_reload: true
+      loop: [prometheus, grafana-server]
+
+  handlers:
+    - name: Restart prometheus
+      ansible.builtin.systemd:
+        name: prometheus
+        state: restarted
+    - name: Restart grafana
+      ansible.builtin.systemd:
+        name: grafana-server
+        state: restarted

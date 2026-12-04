@@ -1,0 +1,27 @@
+Device not recognized to implement inline feature. Disabling it
+ WARNING: BW peak won't be measured in this run.
+---------------------------------------------------------------------------------------
+---------------------------------------------------------------------------------------
+                    RDMA_Read BW Test
+ Dual-port       : OFF		Device         : rxe0
+ Number of qps   : 1		Transport type : IB
+ Connection type : RC		Using SRQ      : OFF
+ PCIe relax order: ON		Lock-free      : OFF
+ ibv_wr* API     : OFF		Using DDP      : OFF
+ TX depth        : 128
+ CQ Moderation   : 1
+ Mtu             : 1024[B]
+ Link type       : Ethernet
+ GID index       : 1
+ Outstand reads  : 128
+ rdma_cm QPs	 : OFF
+ Data ex. method : Ethernet
+---------------------------------------------------------------------------------------
+ local address: LID 0000 QPN 0x003a PSN 0x6f6f77 OUT 0x80 RKey 0x00272e VAddr 0x007f420a6f7000
+ GID: 00:00:00:00:00:00:00:00:00:00:255:255:172:21:00:04
+ remote address: LID 0000 QPN 0x0039 PSN 0xa6bac4 OUT 0x80 RKey 0x002644 VAddr 0x007e23b6dd3000
+ GID: 00:00:00:00:00:00:00:00:00:00:255:255:172:21:00:04
+---------------------------------------------------------------------------------------
+ #bytes     #iterations    BW peak[Gb/sec]    BW average[Gb/sec]   MsgRate[Mpps]
+ 65536      70794            0.00               6.19   		     0.011799
+---------------------------------------------------------------------------------------

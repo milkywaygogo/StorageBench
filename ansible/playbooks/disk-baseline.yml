@@ -1,0 +1,89 @@
+# Raw-disk speed baseline on the storage nodes, to give file system results a ceiling.
+# WRITES to the data disks, so it only runs on disks that are completely empty, and only with:
+#   ansible-playbook playbooks/disk-baseline.yml -e allow_write=true
+# Results: bench/results/baseline-disk/<node>/*.json   (summarise with bench/summarize.py)
+- name: Raw disk baseline
+  hosts: storage
+  become: true
+  serial: 1                       # one node at a time, so nodes do not disturb each other
+  vars:
+    runtime: 20
+    out: /tmp/disk-baseline
+  tasks:
+    - name: Refuse to run without explicit permission to write
+      ansible.builtin.assert:
+        that: allow_write | default(false) | bool
+        fail_msg: "This test overwrites the empty data disks. Re-run with -e allow_write=true"
+
+    - ansible.builtin.import_tasks: tasks/find-data-disks.yml
+
+    - name: Require all data disks to be empty
+      ansible.builtin.assert:
+        that:
+          - data_disks | length == data_disks_expected
+          - empty_data_disks | length == data_disks_expected
+        fail_msg: "Expected {{ data_disks_expected }} empty data disks, found {{ empty_data_disks }} empty of {{ data_disks }}"
+
+    - name: Record what the kernel reports about the disks
+      ansible.builtin.shell: |
+        for d in {{ data_disks | join(' ') }}; do n=${d#/dev/}
+          echo "$d rotational=$(cat /sys/block/$n/queue/rotational) scheduler=$(cat /sys/block/$n/queue/scheduler) discard_max=$(cat /sys/block/$n/queue/discard_max_bytes) model=$(cat /sys/block/$n/device/model)"
+        done
+      register: diskinfo
+      changed_when: false
+
+    - name: Clean output directory
+      ansible.builtin.file: { path: "{{ out }}", state: "{{ item }}" }
+      loop: [absent, directory]
+
+    - name: One disk - fio tests
+      ansible.builtin.command: >-
+        fio --name={{ item.name }} --filename={{ data_disks[0] }} --rw={{ item.rw }} --bs={{ item.bs }}
+        --iodepth={{ item.qd }} --numjobs={{ item.jobs }} --ioengine=libaio --direct=1 --size=20G
+        --runtime={{ runtime }} --time_based --group_reporting {{ item.extra | default('') }}
+        --output-format=json --output={{ out }}/one-{{ item.name }}.json
+      loop: &tests
+        - { name: seq-write-1M,   rw: write,     bs: 1M, qd: 16, jobs: 1 }
+        - { name: seq-read-1M,    rw: read,      bs: 1M, qd: 16, jobs: 1 }
+        - { name: rand-write-4k,  rw: randwrite, bs: 4k, qd: 32, jobs: 4 }
+        - { name: rand-read-4k,   rw: randread,  bs: 4k, qd: 32, jobs: 4 }
+        - { name: rand-write-4k-qd1, rw: randwrite, bs: 4k, qd: 1, jobs: 1, extra: "--sync=1" }
+        - { name: rand-read-4k-qd1,  rw: randread,  bs: 4k, qd: 1, jobs: 1 }
+      loop_control: { label: "{{ item.name }}" }
+
+    - name: All eight disks together - fio tests
+      ansible.builtin.command: >-
+        fio --rw={{ item.rw }} --bs={{ item.bs }} --iodepth={{ item.qd }} --ioengine=libaio --direct=1 --size=20G
+        --runtime={{ runtime }} --time_based --group_reporting
+        --output-format=json --output={{ out }}/all-{{ item.name }}.json
+        {% for d in data_disks %} --name=d{{ loop.index }} --filename={{ d }}{% endfor %}
+      loop:
+        - { name: seq-write-1M,  rw: write,     bs: 1M, qd: 16 }
+        - { name: seq-read-1M,   rw: read,      bs: 1M, qd: 16 }
+        - { name: rand-write-4k, rw: randwrite, bs: 4k, qd: 32 }
+        - { name: rand-read-4k,  rw: randread,  bs: 4k, qd: 32 }
+      loop_control: { label: "{{ item.name }}" }
+
+    - name: Leave the disks clean again (zero the first and last 64 MiB)
+      ansible.builtin.shell: |
+        for d in {{ data_disks | join(' ') }}; do
+          dd if=/dev/zero of=$d bs=1M count=64 oflag=direct status=none
+          dd if=/dev/zero of=$d bs=1M count=64 oflag=direct status=none seek=$(( $(blockdev --getsize64 $d) / 1048576 - 64 ))
+          wipefs -a $d >/dev/null
+        done
+      changed_when: true
+
+    - name: Save disk info
+      ansible.builtin.copy: { dest: "{{ out }}/diskinfo.txt", content: "{{ diskinfo.stdout }}\n", mode: "0644" }
+
+    - name: Find result files
+      ansible.builtin.find: { paths: "{{ out }}", patterns: "*" }
+      register: found
+
+    - name: Fetch results to the control node
+      ansible.builtin.fetch:
+        src: "{{ item.path }}"
+        dest: "{{ bench_results_dir }}/baseline-disk/{{ inventory_hostname }}/"
+        flat: true
+      loop: "{{ found.files }}"
+      loop_control: { label: "{{ item.path | basename }}" }

@@ -1,0 +1,22 @@
+# Shared settings for the file system comparison playbooks.
+
+# Data disks are picked by size and emptiness, never by name (names differ per node).
+data_disk_min_gb: 850
+data_disk_max_gb: 950
+data_disks_expected: 8
+
+# Where each file system under test is mounted on the client (the control node).
+fs_mount_root: /fsbench
+
+# Where benchmark results are collected on the control node.
+bench_results_dir: "{{ playbook_dir }}/../../bench/results"
+
+# ---- Ceph ----
+# Container image for all Ceph daemons. Pinned to the version of Ubuntu's ceph-common package:
+# a newer image (20.2.5) creates keys that the 20.2.0 `ceph` command and mount helper cannot read.
+ceph_image: quay.io/ceph/ceph:v20.2.0
+ceph_ssh_user: milkyway          # cephadm manages nodes over SSH as this user (needs passwordless sudo)
+ceph_fs_name: benchfs
+ceph_replicas: 3
+ceph_data_pg_num: 512            # fixed up front so nothing resizes during a benchmark
+ceph_disks_are_ssd: true         # see the raw-disk baseline; Azure reports these disks as rotational

@@ -1,0 +1,9 @@
+# Rebuilt from the result files by: uv run bench/build_db.py
+bench/results.duckdb
+bench/results.duckdb.wal
+
+# Build outputs and caches
+softroce/examples/hello_verbs
+__pycache__/
+*.pyc
+*.retry

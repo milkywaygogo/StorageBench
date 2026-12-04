@@ -1,0 +1,19 @@
+# Common base for the file system comparison: benchmark tool, container runtime, host names.
+# Touches no data disks.   ansible-playbook playbooks/fs-common.yml
+- name: File system test base
+  hosts: all
+  become: true
+  tasks:
+    - name: Install fio, container runtime and LVM tools
+      ansible.builtin.apt:
+        name: [fio, podman, lvm2, chrony, jq]
+        update_cache: true
+
+    - name: Make every node resolvable by its real host name and inventory name
+      ansible.builtin.blockinfile:
+        path: /etc/hosts
+        marker: "# {mark} storage-cluster nodes (managed by Ansible)"
+        block: |
+          {% for h in groups['all'] %}
+          {{ hostvars[h].ansible_facts.default_ipv4.address }} {{ hostvars[h].ansible_facts.hostname }} {{ h }}
+          {% endfor %}

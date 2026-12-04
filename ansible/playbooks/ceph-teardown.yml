@@ -1,0 +1,44 @@
+# Remove the Ceph cluster completely and wipe its data disks, so another system can use them.
+# DESTROYS all data in CephFS:
+#   ansible-playbook playbooks/ceph-teardown.yml -e confirm=yes
+- name: Unmount and find the cluster id
+  hosts: control
+  become: true
+  tasks:
+    - name: Require confirmation
+      ansible.builtin.assert:
+        that: confirm | default('') == 'yes'
+        fail_msg: "This deletes the Ceph cluster and all data in it. Re-run with -e confirm=yes"
+
+    - name: Unmount CephFS
+      ansible.posix.mount: { path: "{{ fs_mount_root }}/cephfs", state: unmounted }
+
+    - name: Read the cluster id
+      ansible.builtin.command: awk '/fsid/ {print $3}' /etc/ceph/ceph.conf
+      register: fsid_read
+      changed_when: false
+      failed_when: false
+
+- name: Remove Ceph from every node
+  hosts: all
+  become: true
+  vars:
+    ceph_fsid: "{{ hostvars[groups['control'][0]].fsid_read.stdout | default('') }}"
+  tasks:
+    - name: Remove all daemons and wipe the OSD disks
+      when: ceph_fsid | length > 0
+      ansible.builtin.command: cephadm rm-cluster --force --zap-osds --fsid {{ ceph_fsid }}
+
+    - name: Remove leftover configuration
+      ansible.builtin.file: { path: "{{ item }}", state: absent }
+      loop: [/etc/ceph, /var/lib/ceph, /var/log/ceph, /etc/udev/rules.d/61-fsbench-data-disks.rules]
+
+- name: Verify the data disks are empty again
+  hosts: storage
+  become: true
+  tasks:
+    - ansible.builtin.import_tasks: tasks/find-data-disks.yml
+    - name: Every data disk must be empty
+      ansible.builtin.assert:
+        that: empty_data_disks | length == data_disks_expected
+        fail_msg: "Not empty after teardown: {{ data_disks | difference(empty_data_disks) }}"

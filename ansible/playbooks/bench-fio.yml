@@ -1,0 +1,81 @@
+# The benchmark suite. Runs unchanged against any mounted file system, from the control node.
+#   ansible-playbook playbooks/bench-fio.yml -e bench_label=cephfs -e bench_dir=/fsbench/cephfs/bench
+# Optional: -e bench_runtime=60 -e bench_file_gb=4 -e bench_jobs=8
+# Results: bench/results/<label>/fio/*.json and bench/results/<label>/summary.md
+- name: fio benchmark suite
+  hosts: control
+  vars:
+    bench_runtime: 30
+    bench_file_gb: 4
+    bench_jobs: 8
+    out: "{{ bench_results_dir }}/{{ bench_label }}/fio"
+    common: >-
+      --directory={{ bench_dir }}/data --ioengine=libaio --direct=1 --group_reporting
+      --output-format=json
+    tests:
+      # name, fio arguments. The first test creates the files the others reuse.
+      - { name: 01-seq-write-1M,     args: "--name=data --rw=write --bs=1M --iodepth=16 --numjobs={{ bench_jobs }} --size={{ bench_file_gb }}G --end_fsync=1" }
+      - { name: 02-seq-read-1M,      args: "--name=data --rw=read --bs=1M --iodepth=16 --numjobs={{ bench_jobs }} --size={{ bench_file_gb }}G --time_based --runtime={{ bench_runtime }}" }
+      - { name: 03-rand-write-4k,    args: "--name=data --rw=randwrite --bs=4k --iodepth=32 --numjobs={{ bench_jobs }} --size={{ bench_file_gb }}G --time_based --runtime={{ bench_runtime }}" }
+      - { name: 04-rand-read-4k,     args: "--name=data --rw=randread --bs=4k --iodepth=32 --numjobs={{ bench_jobs }} --size={{ bench_file_gb }}G --time_based --runtime={{ bench_runtime }}" }
+      - { name: 05-mixed-70r30w-4k,  args: "--name=data --rw=randrw --rwmixread=70 --bs=4k --iodepth=32 --numjobs={{ bench_jobs }} --size={{ bench_file_gb }}G --time_based --runtime={{ bench_runtime }}" }
+      - { name: 06-rand-write-4k-qd1, args: "--name=data --rw=randwrite --bs=4k --iodepth=1 --numjobs=1 --size={{ bench_file_gb }}G --time_based --runtime={{ bench_runtime }}" }
+      - { name: 07-rand-read-4k-qd1,  args: "--name=data --rw=randread --bs=4k --iodepth=1 --numjobs=1 --size={{ bench_file_gb }}G --time_based --runtime={{ bench_runtime }}" }
+      # Many small files: 8 jobs x 5000 files of 4 KiB. IOPS here means files per second.
+      - { name: 08-smallfile-create, args: "--directory={{ bench_dir }}/small --name=small --rw=write --bs=4k --filesize=4k --nrfiles=5000 --numjobs={{ bench_jobs }} --openfiles=1 --create_on_open=1 --fallocate=none --file_service_type=sequential", own_dir: true }
+      - { name: 09-smallfile-read,   args: "--directory={{ bench_dir }}/small --name=small --rw=read --bs=4k --filesize=4k --nrfiles=5000 --numjobs={{ bench_jobs }} --openfiles=1 --file_service_type=sequential", own_dir: true }
+  tasks:
+    - name: Require a label and a target directory
+      ansible.builtin.assert:
+        that: [bench_label is defined, bench_dir is defined]
+        fail_msg: "Pass -e bench_label=<name> -e bench_dir=<directory on the file system under test>"
+
+    - name: Target must be on a mounted file system, not the local root disk
+      ansible.builtin.command: findmnt -n -o FSTYPE,SOURCE,TARGET --target {{ bench_dir }}
+      register: target_fs
+      changed_when: false
+      failed_when: target_fs.stdout.split()[2] == '/'
+
+    - name: Start from empty directories
+      ansible.builtin.file: { path: "{{ item.0 }}", state: "{{ item.1 }}" }
+      loop: "{{ [bench_dir ~ '/data', bench_dir ~ '/small', out] | product(['absent', 'directory']) | list }}"
+      loop_control: { label: "{{ item.0 }} {{ item.1 }}" }
+
+    - name: Record the parameters of this run
+      ansible.builtin.copy:
+        dest: "{{ out }}/../params.txt"
+        mode: "0644"
+        content: |
+          label: {{ bench_label }}
+          target: {{ bench_dir }}  ({{ target_fs.stdout }})
+          date: {{ now(utc=true).isoformat() }}
+          client: {{ ansible_facts.hostname }}  kernel {{ ansible_facts.kernel }}
+          runtime per timed test: {{ bench_runtime }} s; jobs: {{ bench_jobs }}; file size per job: {{ bench_file_gb }} GiB
+          fio common arguments: {{ common }}
+          {% for t in tests %}
+          {{ t.name }}: {{ t.args }}
+          {% endfor %}
+
+    - name: Run fio tests
+      ansible.builtin.command: >-
+        fio {{ common if not (item.own_dir | default(false)) else '--ioengine=libaio --direct=1 --group_reporting --output-format=json' }}
+        {{ item.args }} --output={{ out }}/{{ item.name }}.json
+      loop: "{{ tests }}"
+      loop_control: { label: "{{ item.name }}" }
+
+    - name: Time deleting the small files
+      ansible.builtin.shell: |
+        s=$(date +%s.%N); rm -rf {{ bench_dir }}/small; e=$(date +%s.%N)
+        echo "delete {{ bench_jobs * 5000 }} small files: $(echo "$e - $s" | bc) s"
+      register: del
+
+    - name: Write the summary
+      ansible.builtin.shell: |
+        { echo "# fio results: {{ bench_label }}"; echo; echo '```'; cat {{ out }}/../params.txt | head -5; echo '```'
+          {{ playbook_dir }}/../../bench/summarize.py {{ out }}; echo; echo "{{ del.stdout }}"; } > {{ out }}/../summary.md
+        cat {{ out }}/../summary.md
+      register: summary
+      changed_when: false
+
+    - name: Show the summary
+      ansible.builtin.debug: { msg: "{{ summary.stdout_lines }}" }
