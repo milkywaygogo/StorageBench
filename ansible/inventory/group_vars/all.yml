@@ -33,6 +33,7 @@ beegfs_mount: "{{ fs_mount_root }}/beegfs"
 beegfs_profile: default            # names the results folder: beegfs (default) or beegfs-<profile>
 beegfs_conn_max_internode: 12      # client: max connections to each server = max requests in flight per server
 beegfs_storage_workers: 12         # storage server: worker threads
+beegfs_mirror: false               # true = buddy mirroring: two copies of file data on different servers
 
 # ---- 3FS ----
 threefs_src: "{{ playbook_dir }}/../../3FS"       # the Git submodule

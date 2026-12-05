@@ -1,0 +1,19 @@
+# vars/3fs-tcp-inline-wide-conn8.yml with ONE copy of the data instead of three. Needs dev/tcp-inline.
+#   bench/run_3fs_profile.sh tcp-inline-wide-conn8-1copy
+# For the equal-copies comparison with BeeGFS (no mirroring) and CephFS (pool size 1): every chain
+# has a single storage target, so a write is stored once and nothing is forwarded.
+# No redundancy: losing one disk loses data. For benchmarking only.
+threefs_profile: tcp-inline-wide-conn8-1copy
+threefs_replicas: 1
+threefs_transport: "TCP (force_use_tcp, data inline in RPC messages, TCP_NODELAY and serde patches), widened client, 8 connections per peer, 1 replica"
+threefs_tuning:
+  - { name: connections per peer,    re: "max_connections = 1$",                     to: "max_connections = 8" }
+  - { name: RPC over TCP,            re: "force_use_tcp = false",                    to: "force_use_tcp = true" }
+  - { name: inline read data,        re: "max_inline_read_bytes = '0'",              to: "max_inline_read_bytes = '64MB'" }
+  - { name: inline write data,       re: "max_inline_write_bytes = '0'",             to: "max_inline_write_bytes = '64MB'" }
+  - { name: inline forward data,     re: "max_inline_forward_bytes = '0'",           to: "max_inline_forward_bytes = '64MB'" }
+  - { name: FUSE I/O coroutines,     re: "\\[io_worker_coros\\]\\nhi = 8\\nlo = 8",  to: "[io_worker_coros]\nhi = 64\nlo = 64" }
+  - { name: client network threads,  re: "num_io_threads = 2$",                      to: "num_io_threads = 16" }
+  - { name: client proc threads,     re: "num_proc_threads = 2$",                    to: "num_proc_threads = 16" }
+  - { name: requests in flight,      re: "max_concurrent_requests = 32$",            to: "max_concurrent_requests = 128" }   # 256 exceeds 3FS's update-channel limit (65535 / 384)
+  - { name: requests per server,     re: "max_concurrent_requests_per_server = 8$",  to: "max_concurrent_requests_per_server = 64" }

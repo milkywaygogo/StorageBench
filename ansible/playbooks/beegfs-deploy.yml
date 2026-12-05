@@ -174,6 +174,19 @@
     info_dir: "{{ bench_results_dir }}/beegfs{{ '' if beegfs_profile == 'default' else '-' ~ beegfs_profile }}"
     cli: "/opt/beegfs/sbin/beegfs --tls-disable --mgmtd-addr {{ mgmt_ip }}:8010"
     total_targets: "{{ groups['storage'] | length * data_disks_expected }}"
+    # Buddy groups for beegfs_mirror: the first half of each server's targets are primaries, and
+    # their secondaries are the second half of the NEXT server's targets. Every target is in exactly
+    # one group, the two copies are never on the same server, and each server holds as many
+    # primaries as secondaries. Target ids are <server>*100 + <disk> (see the storage play).
+    half: "{{ data_disks_expected // 2 }}"
+    n_servers: "{{ groups['storage'] | length }}"
+    buddy_groups: >-
+      {%- set out = [] -%}
+      {%- for s in range(1, n_servers | int + 1) -%}{%- for d in range(1, half | int + 1) -%}
+      {%- set nxt = (s % (n_servers | int)) + 1 -%}
+      {{- out.append({'id': (s - 1) * (half | int) + d, 'primary': s * 100 + d, 'secondary': nxt * 100 + (half | int) + d}) -}}
+      {%- endfor -%}{%- endfor -%}
+      {{ out }}
   tasks:
     - name: Point the client at the management service
       ansible.builtin.command: /opt/beegfs/sbin/beegfs-setup-client -m {{ mgmt_ip }}
@@ -209,6 +222,20 @@
       retries: 30
       delay: 5
 
+    # BeeGFS 8 treats buddy mirroring as a licensed feature: without a licence certificate loaded
+    # in the management service, "mirror create" fails with "no license loaded". Not tested past
+    # that point on this cluster (no licence), so the two mirror tasks below are unverified.
+    - name: Create storage buddy groups (two copies, on different servers)
+      when: beegfs_mirror
+      ansible.builtin.shell: >-
+        {{ cli }} mirror list --node-type=storage 2>/dev/null | grep -qw 'buddy{{ item.id }}' ||
+        {{ cli }} mirror create --node-type=storage --num-id={{ item.id }}
+        --primary=storage:{{ item.primary }} --secondary=storage:{{ item.secondary }} buddy{{ item.id }}
+      loop: "{{ buddy_groups }}"
+      loop_control: { label: "buddy{{ item.id }}: {{ item.primary }} + {{ item.secondary }}" }
+      register: mk_groups
+      changed_when: mk_groups.stdout | length > 0
+
     - name: Build the kernel module and mount (first start compiles the module)
       ansible.builtin.systemd:
         name: beegfs-client
@@ -226,6 +253,13 @@
         owner: "{{ ceph_ssh_user }}"
         mode: "0755"
 
+    # Only data is mirrored. Metadata mirroring pairs metadata servers, and three servers cannot
+    # be paired evenly, so metadata stays on one server each (as in the unmirrored profile).
+    - name: Store two copies of every file in the benchmark directory
+      when: beegfs_mirror
+      ansible.builtin.command: "{{ cli }} entry set --pattern=mirrored {{ beegfs_mount }}/bench"
+      changed_when: false
+
     - name: Collect cluster facts for the record
       ansible.builtin.shell: |
         echo "===== version"; {{ cli }} version 2>&1; modinfo beegfs 2>/dev/null | grep -E "^(version|vermagic)"
@@ -234,7 +268,7 @@
         done
         echo; echo "===== stripe pattern of the benchmark directory"; {{ cli }} entry info {{ beegfs_mount }}/bench 2>&1
         echo; echo "===== non-default settings"
-        echo "profile: {{ beegfs_profile }}"
+        echo "profile: {{ beegfs_profile }}; data copies: {{ 2 if beegfs_mirror else 1 }} ({{ 'buddy mirroring' if beegfs_mirror else 'no mirroring' }}); metadata copies: 1"
         echo "client: $(grep -E '^(connUseRDMA|sysMgmtdHost|connMaxInternodeNum)' /etc/beegfs/beegfs-client.conf | tr -s ' ' | paste -sd';')"
         echo "storage servers: connUseRDMA = false; tuneNumWorkers = {{ beegfs_storage_workers }}"
         echo; echo "===== mount"; grep " {{ beegfs_mount }} " /proc/mounts; df -h {{ beegfs_mount }} | tail -1

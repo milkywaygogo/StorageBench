@@ -323,10 +323,18 @@
           set -euo pipefail
           cd {{ work }}
           rm -rf output
+          {% if threefs_replicas | int == 1 %}
+          # One copy: 3FS's placement solver rejects a replication factor of 1, and there is nothing
+          # to solve. Every target is its own chain; write that placement in the solver's format.
+          mkdir -p output
+          matrix=output/incidence_matrix.pickle
+          python3 -c "import pickle; pickle.dump({(n + 1, n * {{ threefs_targets_per_disk }} + t + 1): True for n in range({{ n_storage }}) for t in range({{ threefs_targets_per_disk }})}, open('$matrix', 'wb'))"
+          {% else %}
           python3 {{ dp }}/src/model/data_placement.py -ql -relax -type CR \
             --num_nodes {{ n_storage }} --replication_factor {{ threefs_replicas }} \
             --min_targets_per_disk {{ threefs_targets_per_disk }}
           matrix=$(ls -d output/DataPlacementModel-*/ | head -1)incidence_matrix.pickle
+          {% endif %}
           python3 {{ dp }}/src/setup/gen_chain_table.py --chain_table_type CR \
             --node_id_begin {{ first_id }} --node_id_end {{ last_id }} \
             --num_disks_per_node {{ data_disks_expected }} --num_targets_per_disk {{ threefs_targets_per_disk }} \

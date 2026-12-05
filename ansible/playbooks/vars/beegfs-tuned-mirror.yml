@@ -1,0 +1,13 @@
+# vars/beegfs-tuned.yml with buddy mirroring: TWO copies of file data, on different servers.
+# The storage layout is fixed at creation, so apply it to a fresh deployment:
+#   ansible-playbook playbooks/beegfs-teardown.yml -e confirm=yes      (if BeeGFS is deployed)
+#   ansible-playbook playbooks/beegfs-deploy.yml -e @playbooks/vars/beegfs-tuned-mirror.yml
+# For the redundant comparison with CephFS and 3FS, which store three copies. Two is the most
+# BeeGFS can store: a buddy group is a pair of targets. Metadata is not mirrored.
+# NOT RUN: BeeGFS 8 needs a licence certificate for buddy mirroring ("no license loaded"), and
+# this cluster has none. The deploy stops at "Create storage buddy groups". With a licence
+# loaded in the management service this profile should work, but that is untested.
+beegfs_profile: tuned-mirror
+beegfs_mirror: true
+beegfs_conn_max_internode: 128     # client connections per server (default 12)
+beegfs_storage_workers: 128        # worker threads per storage server (default 12)

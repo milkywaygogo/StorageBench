@@ -1,0 +1,287 @@
+===== ceph versions
+{
+    "mon": {
+        "ceph version 20.2.0 (69f84cc2651aa259a15bc192ddaabd3baba07489) tentacle (stable - RelWithDebInfo)": 1
+    },
+    "mgr": {
+        "ceph version 20.2.0 (69f84cc2651aa259a15bc192ddaabd3baba07489) tentacle (stable - RelWithDebInfo)": 1
+    },
+    "osd": {
+        "ceph version 20.2.0 (69f84cc2651aa259a15bc192ddaabd3baba07489) tentacle (stable - RelWithDebInfo)": 48
+    },
+    "mds": {
+        "ceph version 20.2.0 (69f84cc2651aa259a15bc192ddaabd3baba07489) tentacle (stable - RelWithDebInfo)": 2
+    },
+    "overall": {
+        "ceph version 20.2.0 (69f84cc2651aa259a15bc192ddaabd3baba07489) tentacle (stable - RelWithDebInfo)": 52
+    }
+}
+
+===== ceph status
+  cluster:
+    id:     67c59688-f0c0-11f1-8000-7c1e52172661
+    health: HEALTH_OK
+ 
+  services:
+    mon: 1 daemons, quorum cpusysj7v000000 (age 5m) [leader: cpusysj7v000000]
+    mgr: cpusysj7v000000.geksef(active, since 5m)
+    mds: 1/1 daemons up, 1 standby
+    osd: 48 osds: 48 up (since 2m), 48 in (since 4m)
+ 
+  data:
+    volumes: 1/1 healthy
+    pools:   3 pools, 1041 pgs
+    objects: 24 objects, 451 KiB
+    usage:   1.4 GiB used, 21 TiB / 21 TiB avail
+    pgs:     1041 active+clean
+ 
+  io:
+    recovery: 114 B/s, 1 objects/s
+ 
+
+===== ceph osd tree
+ID  CLASS  WEIGHT    TYPE NAME                 STATUS  REWEIGHT  PRI-AFF
+-1         20.95166  root default                                       
+-5          6.98389      host cpusysj7v000001                           
+ 1    ssd   0.43649          osd.1                 up   1.00000  1.00000
+ 4    ssd   0.43649          osd.4                 up   1.00000  1.00000
+ 7    ssd   0.43649          osd.7                 up   1.00000  1.00000
+10    ssd   0.43649          osd.10                up   1.00000  1.00000
+13    ssd   0.43649          osd.13                up   1.00000  1.00000
+16    ssd   0.43649          osd.16                up   1.00000  1.00000
+19    ssd   0.43649          osd.19                up   1.00000  1.00000
+22    ssd   0.43649          osd.22                up   1.00000  1.00000
+26    ssd   0.43649          osd.26                up   1.00000  1.00000
+29    ssd   0.43649          osd.29                up   1.00000  1.00000
+32    ssd   0.43649          osd.32                up   1.00000  1.00000
+35    ssd   0.43649          osd.35                up   1.00000  1.00000
+38    ssd   0.43649          osd.38                up   1.00000  1.00000
+41    ssd   0.43649          osd.41                up   1.00000  1.00000
+44    ssd   0.43649          osd.44                up   1.00000  1.00000
+47    ssd   0.43649          osd.47                up   1.00000  1.00000
+-3          6.98389      host cpusysj7v000002                           
+ 0    ssd   0.43649          osd.0                 up   1.00000  1.00000
+ 3    ssd   0.43649          osd.3                 up   1.00000  1.00000
+ 6    ssd   0.43649          osd.6                 up   1.00000  1.00000
+ 9    ssd   0.43649          osd.9                 up   1.00000  1.00000
+12    ssd   0.43649          osd.12                up   1.00000  1.00000
+15    ssd   0.43649          osd.15                up   1.00000  1.00000
+18    ssd   0.43649          osd.18                up   1.00000  1.00000
+21    ssd   0.43649          osd.21                up   1.00000  1.00000
+24    ssd   0.43649          osd.24                up   1.00000  1.00000
+27    ssd   0.43649          osd.27                up   1.00000  1.00000
+30    ssd   0.43649          osd.30                up   1.00000  1.00000
+33    ssd   0.43649          osd.33                up   1.00000  1.00000
+36    ssd   0.43649          osd.36                up   1.00000  1.00000
+39    ssd   0.43649          osd.39                up   1.00000  1.00000
+42    ssd   0.43649          osd.42                up   1.00000  1.00000
+45    ssd   0.43649          osd.45                up   1.00000  1.00000
+-7          6.98389      host cpusysj7v000003                           
+ 2    ssd   0.43649          osd.2                 up   1.00000  1.00000
+ 5    ssd   0.43649          osd.5                 up   1.00000  1.00000
+ 8    ssd   0.43649          osd.8                 up   1.00000  1.00000
+11    ssd   0.43649          osd.11                up   1.00000  1.00000
+14    ssd   0.43649          osd.14                up   1.00000  1.00000
+17    ssd   0.43649          osd.17                up   1.00000  1.00000
+20    ssd   0.43649          osd.20                up   1.00000  1.00000
+23    ssd   0.43649          osd.23                up   1.00000  1.00000
+25    ssd   0.43649          osd.25                up   1.00000  1.00000
+28    ssd   0.43649          osd.28                up   1.00000  1.00000
+31    ssd   0.43649          osd.31                up   1.00000  1.00000
+34    ssd   0.43649          osd.34                up   1.00000  1.00000
+37    ssd   0.43649          osd.37                up   1.00000  1.00000
+40    ssd   0.43649          osd.40                up   1.00000  1.00000
+43    ssd   0.43649          osd.43                up   1.00000  1.00000
+46    ssd   0.43649          osd.46                up   1.00000  1.00000
+
+===== ceph osd df
+ID  CLASS  WEIGHT   REWEIGHT  SIZE     RAW USE  DATA     OMAP     META     AVAIL    %USE  VAR   PGS  STATUS
+ 1    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   82 KiB   26 MiB  447 GiB  0.01  1.00   24      up
+ 4    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   49 KiB   26 MiB  447 GiB  0.01  1.00   26      up
+ 7    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   49 KiB   26 MiB  447 GiB  0.01  1.00   23      up
+10    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   77 KiB   26 MiB  447 GiB  0.01  1.00   24      up
+13    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   75 KiB   26 MiB  447 GiB  0.01  1.00   22      up
+16    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   74 KiB   26 MiB  447 GiB  0.01  1.00   25      up
+19    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   67 KiB   26 MiB  447 GiB  0.01  1.00   24      up
+22    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   65 KiB   26 MiB  447 GiB  0.01  1.00   17      up
+26    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   66 KiB   26 MiB  447 GiB  0.01  1.00   25      up
+29    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   65 KiB   26 MiB  447 GiB  0.01  1.00   35      up
+32    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   58 KiB   26 MiB  447 GiB  0.01  1.00   18      up
+35    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   56 KiB   26 MiB  447 GiB  0.01  1.00   21      up
+38    ssd  0.43649   1.00000  447 GiB   30 MiB  4.1 MiB   55 KiB   26 MiB  447 GiB  0.01  1.02   19      up
+41    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   47 KiB   26 MiB  447 GiB  0.01  1.00   19      up
+44    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   46 KiB   26 MiB  447 GiB  0.01  1.00   25      up
+47    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   49 KiB   26 MiB  447 GiB  0.01  1.00   26      up
+ 0    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   78 KiB   26 MiB  447 GiB  0.01  1.00   23      up
+ 3    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   59 KiB   26 MiB  447 GiB  0.01  1.00   14      up
+ 6    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   30 KiB   26 MiB  447 GiB  0.01  1.00   25      up
+ 9    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   39 KiB   26 MiB  447 GiB  0.01  1.00   22      up
+12    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   55 KiB   26 MiB  447 GiB  0.01  1.00   22      up
+15    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   72 KiB   26 MiB  447 GiB  0.01  1.00   17      up
+18    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   71 KiB   26 MiB  447 GiB  0.01  1.00   18      up
+21    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   73 KiB   26 MiB  447 GiB  0.01  1.00   20      up
+24    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   67 KiB   26 MiB  447 GiB  0.01  1.00   27      up
+27    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   65 KiB   26 MiB  447 GiB  0.01  1.00   21      up
+30    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   34 KiB   26 MiB  447 GiB  0.01  1.00   19      up
+33    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   56 KiB   26 MiB  447 GiB  0.01  1.00   20      up
+36    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   54 KiB   26 MiB  447 GiB  0.01  1.00   10      up
+39    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   52 KiB   26 MiB  447 GiB  0.01  1.00   25      up
+42    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   53 KiB   26 MiB  447 GiB  0.01  1.00   21      up
+45    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   44 KiB   26 MiB  447 GiB  0.01  1.00   24      up
+ 2    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   71 KiB   26 MiB  447 GiB  0.01  1.00   31      up
+ 5    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   40 KiB   26 MiB  447 GiB  0.01  1.00   26      up
+ 8    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   32 KiB   26 MiB  447 GiB  0.01  1.00   19      up
+11    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   83 KiB   26 MiB  447 GiB  0.01  1.00   25      up
+14    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   77 KiB   26 MiB  447 GiB  0.01  1.00   20      up
+17    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   55 KiB   26 MiB  447 GiB  0.01  1.00   23      up
+20    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   69 KiB   26 MiB  447 GiB  0.01  1.00   11      up
+23    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   67 KiB   26 MiB  447 GiB  0.01  1.00   25      up
+25    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   39 KiB   26 MiB  447 GiB  0.01  1.00   27      up
+28    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   35 KiB   26 MiB  447 GiB  0.01  1.00   21      up
+31    ssd  0.43649   1.00000  447 GiB   30 MiB  3.7 MiB   60 KiB   26 MiB  447 GiB  0.01  1.00   14      up
+34    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   56 KiB   26 MiB  447 GiB  0.01  1.00   20      up
+37    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   51 KiB   26 MiB  447 GiB  0.01  1.00   22      up
+40    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   47 KiB   26 MiB  447 GiB  0.01  1.00   20      up
+43    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   47 KiB   26 MiB  447 GiB  0.01  1.00   14      up
+46    ssd  0.43649   1.00000  447 GiB   30 MiB  3.6 MiB   42 KiB   26 MiB  447 GiB  0.01  1.00   22      up
+                       TOTAL   21 TiB  1.4 GiB  176 MiB  2.7 MiB  1.2 GiB   21 TiB  0.01                   
+MIN/MAX VAR: 1.00/1.02  STDDEV: 0
+
+===== ceph osd pool ls detail
+pool 1 '.mgr' replicated size 1 min_size 1 crush_rule 0 object_hash rjenkins pg_num 1 pgp_num 1 autoscale_mode on last_change 57 flags hashpspool stripe_width 0 pg_num_max 32 pg_num_min 1 application mgr read_balance_score 50.00
+pool 2 'cephfs.benchfs.meta' replicated size 1 min_size 1 crush_rule 0 object_hash rjenkins pg_num 16 pgp_num 16 autoscale_mode on last_change 189 lfor 0/0/157 flags hashpspool stripe_width 0 pg_autoscale_bias 4 pg_num_min 16 recovery_priority 5 application cephfs read_balance_score 6.00
+pool 3 'cephfs.benchfs.data' replicated size 1 min_size 1 crush_rule 0 object_hash rjenkins pg_num 1024 pgp_num 1024 autoscale_mode off last_change 179 lfor 0/0/176 flags hashpspool,bulk stripe_width 0 application cephfs read_balance_score 1.64
+
+
+===== ceph fs status
+benchfs - 0 clients
+=======
+RANK  STATE                MDS                   ACTIVITY     DNS    INOS   DIRS   CAPS  
+ [1m0[0m    [1;32mactive[0m  benchfs.cpusysj7v000002.ohblmh  Reqs:    0 /s    10     13     12      0   
+        POOL           TYPE     USED  AVAIL  
+cephfs.benchfs.meta  metadata  92.9k  19.9T  
+cephfs.benchfs.data    data       0   19.9T  
+         STANDBY MDS            
+benchfs.cpusysj7v000003.gxoyfl  
+MDS version: ceph version 20.2.0 (69f84cc2651aa259a15bc192ddaabd3baba07489) tentacle (stable - RelWithDebInfo)
+
+===== ceph config dump
+WHO          MASK                  LEVEL     OPTION                                 VALUE                                                                                      RO
+global                             basic     container_image                        quay.io/ceph/ceph@sha256:1228c3d05e45fbc068a8c33614e4409b6dac688bcc77369b06009b5830fa8d86  * 
+global                             advanced  mon_allow_pool_size_one                true                                                                                         
+global                             advanced  mon_warn_on_pool_no_redundancy         false                                                                                        
+global                             advanced  osd_pool_default_size                  1                                                                                            
+global                             advanced  public_network                         172.21.0.0/24,172.21.0.1/32                                                                * 
+mon                                advanced  auth_allow_insecure_global_id_reclaim  false                                                                                        
+mgr                                advanced  mgr/cephadm/container_init             True                                                                                       * 
+mgr                                advanced  mgr/cephadm/migration_current          7                                                                                          * 
+mgr                                advanced  mgr/orchestrator/orchestrator          cephadm                                                                                      
+osd                                advanced  osd_mclock_profile                     high_client_ops                                                                              
+osd          host:cpusysj7v000001  basic     osd_memory_target                      20698025344                                                                                  
+osd          host:cpusysj7v000002  basic     osd_memory_target                      20698025702                                                                                  
+osd          host:cpusysj7v000003  basic     osd_memory_target                      20698024448                                                                                  
+osd                                advanced  osd_memory_target_autotune             true                                                                                         
+osd.0                              basic     osd_mclock_max_capacity_iops_ssd       59534.873088                                                                                 
+osd.1                              basic     osd_mclock_max_capacity_iops_ssd       70074.364317                                                                                 
+osd.10                             basic     osd_mclock_max_capacity_iops_ssd       70773.421862                                                                                 
+osd.11                             basic     osd_mclock_max_capacity_iops_ssd       56729.995685                                                                                 
+osd.12                             basic     osd_mclock_max_capacity_iops_ssd       79865.147167                                                                                 
+osd.13                             basic     osd_mclock_max_capacity_iops_ssd       60148.086996                                                                                 
+osd.14                             basic     osd_mclock_max_capacity_iops_ssd       40290.859175                                                                                 
+osd.15                             basic     osd_mclock_max_capacity_iops_ssd       68681.862727                                                                                 
+osd.16                             basic     osd_mclock_max_capacity_iops_ssd       60671.253400                                                                                 
+osd.17                             basic     osd_mclock_max_capacity_iops_ssd       56630.580151                                                                                 
+osd.18                             basic     osd_mclock_max_capacity_iops_ssd       73488.539168                                                                                 
+osd.19                             basic     osd_mclock_max_capacity_iops_ssd       47784.148679                                                                                 
+osd.2                              basic     osd_mclock_max_capacity_iops_ssd       79996.384163                                                                                 
+osd.20                             basic     osd_mclock_max_capacity_iops_ssd       57133.472018                                                                                 
+osd.21                             basic     osd_mclock_max_capacity_iops_ssd       51524.944273                                                                                 
+osd.22                             basic     osd_mclock_max_capacity_iops_ssd       79903.757522                                                                                 
+osd.23                             basic     osd_mclock_max_capacity_iops_ssd       58238.016950                                                                                 
+osd.24                             basic     osd_mclock_max_capacity_iops_ssd       44649.093399                                                                                 
+osd.25                             basic     osd_mclock_max_capacity_iops_ssd       58538.564826                                                                                 
+osd.26                             basic     osd_mclock_max_capacity_iops_ssd       79056.285097                                                                                 
+osd.27                             basic     osd_mclock_max_capacity_iops_ssd       71539.353524                                                                                 
+osd.28                             basic     osd_mclock_max_capacity_iops_ssd       55931.594020                                                                                 
+osd.29                             basic     osd_mclock_max_capacity_iops_ssd       45315.725536                                                                                 
+osd.3                              basic     osd_mclock_max_capacity_iops_ssd       56468.678132                                                                                 
+osd.30                             basic     osd_mclock_max_capacity_iops_ssd       77963.216175                                                                                 
+osd.31                             basic     osd_mclock_max_capacity_iops_ssd       78159.186503                                                                                 
+osd.32                             basic     osd_mclock_max_capacity_iops_ssd       49336.448612                                                                                 
+osd.33                             basic     osd_mclock_max_capacity_iops_ssd       45225.368640                                                                                 
+osd.34                             basic     osd_mclock_max_capacity_iops_ssd       75617.757378                                                                                 
+osd.35                             basic     osd_mclock_max_capacity_iops_ssd       43183.701089                                                                                 
+osd.36                             basic     osd_mclock_max_capacity_iops_ssd       55411.682201                                                                                 
+osd.37                             basic     osd_mclock_max_capacity_iops_ssd       54272.756639                                                                                 
+osd.38                             basic     osd_mclock_max_capacity_iops_ssd       79147.355042                                                                                 
+osd.39                             basic     osd_mclock_max_capacity_iops_ssd       69875.970618                                                                                 
+osd.4                              basic     osd_mclock_max_capacity_iops_ssd       52475.519514                                                                                 
+osd.40                             basic     osd_mclock_max_capacity_iops_ssd       78289.865408                                                                                 
+osd.41                             basic     osd_mclock_max_capacity_iops_ssd       69778.489580                                                                                 
+osd.42                             basic     osd_mclock_max_capacity_iops_ssd       57459.690973                                                                                 
+osd.43                             basic     osd_mclock_max_capacity_iops_ssd       70544.496047                                                                                 
+osd.44                             basic     osd_mclock_max_capacity_iops_ssd       47407.875633                                                                                 
+osd.45                             basic     osd_mclock_max_capacity_iops_ssd       52563.051483                                                                                 
+osd.46                             basic     osd_mclock_max_capacity_iops_ssd       70715.234864                                                                                 
+osd.47                             basic     osd_mclock_max_capacity_iops_ssd       60176.175382                                                                                 
+osd.5                              basic     osd_mclock_max_capacity_iops_ssd       52984.887756                                                                                 
+osd.6                              basic     osd_mclock_max_capacity_iops_ssd       73656.433006                                                                                 
+osd.7                              basic     osd_mclock_max_capacity_iops_ssd       45957.481150                                                                                 
+osd.8                              basic     osd_mclock_max_capacity_iops_ssd       66997.235493                                                                                 
+osd.9                              basic     osd_mclock_max_capacity_iops_ssd       40753.476353                                                                                 
+mds                                basic     mds_cache_memory_limit                 17179869184                                                                                  
+mds.benchfs                        basic     mds_join_fs                            benchfs                                                                                      
+
+===== rotational flag reported by OSDs
+osd.0 cpusysj7v000002 rotational=0 class=ssd
+osd.1 cpusysj7v000001 rotational=0 class=ssd
+osd.2 cpusysj7v000003 rotational=0 class=ssd
+osd.3 cpusysj7v000002 rotational=0 class=ssd
+osd.4 cpusysj7v000001 rotational=0 class=ssd
+osd.5 cpusysj7v000003 rotational=0 class=ssd
+osd.6 cpusysj7v000002 rotational=0 class=ssd
+osd.7 cpusysj7v000001 rotational=0 class=ssd
+osd.8 cpusysj7v000003 rotational=0 class=ssd
+osd.9 cpusysj7v000002 rotational=0 class=ssd
+osd.10 cpusysj7v000001 rotational=0 class=ssd
+osd.11 cpusysj7v000003 rotational=0 class=ssd
+osd.12 cpusysj7v000002 rotational=0 class=ssd
+osd.13 cpusysj7v000001 rotational=0 class=ssd
+osd.14 cpusysj7v000003 rotational=0 class=ssd
+osd.15 cpusysj7v000002 rotational=0 class=ssd
+osd.16 cpusysj7v000001 rotational=0 class=ssd
+osd.17 cpusysj7v000003 rotational=0 class=ssd
+osd.18 cpusysj7v000002 rotational=0 class=ssd
+osd.19 cpusysj7v000001 rotational=0 class=ssd
+osd.20 cpusysj7v000003 rotational=0 class=ssd
+osd.21 cpusysj7v000002 rotational=0 class=ssd
+osd.22 cpusysj7v000001 rotational=0 class=ssd
+osd.23 cpusysj7v000003 rotational=0 class=ssd
+osd.24 cpusysj7v000002 rotational=0 class=ssd
+osd.25 cpusysj7v000003 rotational=0 class=ssd
+osd.26 cpusysj7v000001 rotational=0 class=ssd
+osd.27 cpusysj7v000002 rotational=0 class=ssd
+osd.28 cpusysj7v000003 rotational=0 class=ssd
+osd.29 cpusysj7v000001 rotational=0 class=ssd
+osd.30 cpusysj7v000002 rotational=0 class=ssd
+osd.31 cpusysj7v000003 rotational=0 class=ssd
+osd.32 cpusysj7v000001 rotational=0 class=ssd
+osd.33 cpusysj7v000002 rotational=0 class=ssd
+osd.34 cpusysj7v000003 rotational=0 class=ssd
+osd.35 cpusysj7v000001 rotational=0 class=ssd
+osd.36 cpusysj7v000002 rotational=0 class=ssd
+osd.37 cpusysj7v000003 rotational=0 class=ssd
+osd.38 cpusysj7v000001 rotational=0 class=ssd
+osd.39 cpusysj7v000002 rotational=0 class=ssd
+osd.40 cpusysj7v000003 rotational=0 class=ssd
+osd.41 cpusysj7v000001 rotational=0 class=ssd
+osd.42 cpusysj7v000002 rotational=0 class=ssd
+osd.43 cpusysj7v000003 rotational=0 class=ssd
+osd.44 cpusysj7v000001 rotational=0 class=ssd
+osd.45 cpusysj7v000002 rotational=0 class=ssd
+osd.46 cpusysj7v000003 rotational=0 class=ssd
+osd.47 cpusysj7v000001 rotational=0 class=ssd
+===== profile
+tuned-1copy: osds_per_device=2 data_pg_num=1024 mount_opts_extra='nowsync' config=['osd osd_mclock_profile high_client_ops', 'mds mds_cache_memory_limit 17179869184', 'global mon_allow_pool_size_one true', 'global mon_warn_on_pool_no_redundancy false']
+===== mount
+172.21.0.4:6789:/ /fsbench/cephfs ceph rw,relatime,name=admin,secret=<hidden>,fsid=67c59688-f0c0-11f1-8000-7c1e52172661,acl,mds_namespace=benchfs 0 0

@@ -319,6 +319,42 @@ How to read this:
 - A single write still takes about 15 ms on any transport. The storage service's own metrics put
   about 3.2 ms per replica in the chunk engine, and the three replicas run in sequence.
 
+### Same number of copies
+
+The tuned results above are not like for like: BeeGFS stores one copy of the data, CephFS and 3FS
+store three. These runs put all three systems on one copy. 64 fio jobs, single runs, no fio errors.
+
+| Test | BeeGFS tuned, 1 copy | CephFS tuned, 1 copy | 3FS TCP, 1 copy | CephFS tuned, 3 copies | 3FS TCP, 3 copies |
+|---|---:|---:|---:|---:|---:|
+| Results folder | `beegfs-tuned` | `cephfs-tuned-1copy` | `3fs-tcp-inline-wide-conn8-1copy` | `cephfs-tuned` | `3fs-tcp-inline-wide-conn8` |
+| Sequential write, 1 MiB (MiB/s) | 8,098 | 6,640 | 4,652 | 6,610 | 1,696 |
+| Sequential read, 1 MiB (MiB/s) | 10,823 | 10,684 | 7,226 | 10,369 | 7,668 |
+| Random write, 4 KiB (IOPS) | 95,972 | 404,545 | 8,266 | 137,733 | 2,670 |
+| Random read, 4 KiB (IOPS) | 88,926 | 594,200 | 33,607 | 363,446 | 33,947 |
+| Random write, one at a time (ms) | 1.01 | 2.22 | 4.94 | 4.03 | 14.89 |
+| Random read, one at a time (ms) | 1.13 | 1.44 | 1.55 | 1.36 | 1.59 |
+| Small-file create (files/s) | 435 | 4,376 | 385 | 3,764 | 357 |
+| Small-file read (files/s) | 13,732 | 33,727 | 26,008 | 33,698 | 23,310 |
+
+```bash
+bench/run_3fs_profile.sh tcp-inline-wide-conn8-1copy   # 3FS, 1 replica per chain
+bench/run_copies_matrix.sh                             # CephFS tuned with pool size 1
+```
+
+- 3FS gains the most from dropping to one copy: sequential write 2.7x, random write 3.1x, and a
+  single write falls from 14.9 to 4.9 ms. Its replicas are written one after another.
+- CephFS sequential write does not change (6,610 vs 6,640 MiB/s), so three copies were not what
+  limited it. Its random write goes up 2.9x.
+- At one copy 3FS is still behind on writes: 4,652 MiB/s against 6,640 and 8,098, and 8,266
+  random-write IOPS against 95,972 and 404,545. Replication does not explain that gap.
+- CephFS and BeeGFS use kernel clients; 3FS goes through FUSE, on a patched TCP build
+  ([`../docs/3fs-tcp.md`](../docs/3fs-tcp.md)).
+- **BeeGFS with mirroring was not run.** BeeGFS 8 refuses to create buddy groups without a licence
+  certificate ("no license loaded"). The profile `beegfs-tuned-mirror.yml` and the playbook tasks
+  exist but are untested past that error. A buddy group is a pair, so it would be two copies.
+- 3FS's placement solver rejects a replication factor of 1; `3fs-deploy.yml` writes the layout
+  itself in that case (every storage target is its own chain: 144 chains).
+
 ## What is and is not in the database
 
 - In: the raw-disk baseline (3 nodes), four CephFS runs and four BeeGFS runs (default and
