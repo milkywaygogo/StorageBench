@@ -262,26 +262,31 @@ How to read this:
 - BeeGFS 8 warns that no licence is installed. It ran without one for these tests; a free
   community licence needs registering the system with the vendor.
 
-### 3FS on Soft-RoCE, tuned profile, 8 jobs
+### 3FS on Soft-RoCE, tuned profile
 
-| Test | 3FS tuned | CephFS default |
-|---|---:|---:|
-| Sequential write, 1 MiB (MiB/s) | 205 | 4,654 |
-| Sequential read, 1 MiB (MiB/s) | 1,060 | 9,434 |
-| Random write, 4 KiB (IOPS) | 482 | 60,740 |
-| Random read, 4 KiB (IOPS) | 11,038 | 227,966 |
-| Random write, one at a time (IOPS) | 52 | 238 |
-| Random read, one at a time (IOPS) | 396 | 771 |
-| Small-file create (files/s) | 292 | 2,441 |
-| Small-file read (files/s) | 2,695 | 4,377 |
+| Test | 3FS tuned, 8 jobs | 3FS tuned, 64 jobs | CephFS default, 8 jobs |
+|---|---:|---:|---:|
+| Sequential write, 1 MiB (MiB/s) | 205 | 212 | 4,654 |
+| Sequential read, 1 MiB (MiB/s) | 1,060 | 1,070 | 9,434 |
+| Random write, 4 KiB (IOPS) | 482 | 477 | 60,740 |
+| Random read, 4 KiB (IOPS) | 11,038 | 10,983 | 227,966 |
+| Random write, one at a time (IOPS) | 52 | 50 | 238 |
+| Random read, one at a time (IOPS) | 396 | 396 | 771 |
+| Small-file create (files/s) | 292 | 334 | 2,441 |
+| Small-file read (files/s) | 2,695 | 10,793 | 4,377 |
 
-These measure 3FS on an emulated RDMA network that carries about 1 Gbit/s per connection
-between these nodes. They are not representative of 3FS on real RDMA hardware.
+- Both runs completed with no fio errors and no forwarding failures on the storage nodes.
+- Throughput is the same at 8 and 64 jobs, so 3FS is saturated at 8 jobs here. The FUSE
+  client's own limits (32 concurrent requests per operation type, 8 per storage server) are a
+  likely cap; raising them is untested.
+- These measure 3FS on an emulated RDMA network that carries about 1 Gbit/s per connection
+  between these nodes. They are not representative of 3FS on real RDMA hardware.
 
 ## What is and is not in the database
 
 - In: the raw-disk baseline (3 nodes), four CephFS runs and four BeeGFS runs (default and
-  tuned, 8 and 64 jobs each), and the saved Soft-RoCE runs.
+  tuned, 8 and 64 jobs each), four 3FS runs (two valid tuned runs, two failed default runs
+  flagged `valid = false`), and the saved Soft-RoCE runs.
 - Not in: the cross-node jumbo-frame experiments (MTU 3900). Those were run by hand and
   only recorded in `../softroce/README.md`.
 
