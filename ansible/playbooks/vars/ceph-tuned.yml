@@ -1,0 +1,10 @@
+# Tuned Ceph profile. The OSD layout is fixed at creation, so apply it to a fresh deployment:
+#   ansible-playbook playbooks/ceph-teardown.yml -e confirm=yes      (if Ceph is deployed)
+#   ansible-playbook playbooks/ceph-deploy.yml -e @playbooks/vars/ceph-tuned.yml
+ceph_profile: tuned
+ceph_osds_per_device: 2            # two OSD processes per NVMe disk: one OSD cannot use a fast disk fully
+ceph_data_pg_num: 1024             # more placement groups for twice as many OSDs
+ceph_mount_opts_extra: "nowsync"   # client: asynchronous file create/delete
+ceph_config:                       # "who option value" passed to `ceph config set`
+  - osd osd_mclock_profile high_client_ops        # favour client I/O over background work
+  - mds mds_cache_memory_limit 17179869184        # 16 GiB metadata cache (default 4 GiB)

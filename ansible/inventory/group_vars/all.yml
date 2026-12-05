@@ -20,6 +20,11 @@ ceph_fs_name: benchfs
 ceph_replicas: 3
 ceph_data_pg_num: 512            # fixed up front so nothing resizes during a benchmark
 ceph_disks_are_ssd: true         # see the raw-disk baseline; Azure reports these disks as rotational
+# Tuning. These are Ceph's own defaults; override with -e @playbooks/vars/ceph-tuned.yml
+ceph_profile: default            # names the results folder: cephfs (default) or cephfs-<profile>
+ceph_osds_per_device: 1
+ceph_mount_opts_extra: ""        # extra kernel-client mount options
+ceph_config: []                  # list of "who option value" for `ceph config set`
 
 # ---- BeeGFS ----
 beegfs_release: "8.4"            # apt repository https://www.beegfs.io/release/beegfs_<release>

@@ -83,9 +83,9 @@
   become: true
   vars:
     storage_hostnames: "{{ groups['storage'] | map('extract', hostvars, ['ansible_facts', 'hostname']) | list }}"
-    osd_total: "{{ groups['storage'] | length * data_disks_expected }}"
+    osd_total: "{{ groups['storage'] | length * data_disks_expected * (ceph_osds_per_device | int) }}"
     mount_point: "{{ fs_mount_root }}/cephfs"
-    info_dir: "{{ bench_results_dir }}/cephfs"
+    info_dir: "{{ bench_results_dir }}/cephfs{{ '' if ceph_profile == 'default' else '-' ~ ceph_profile }}"
   tasks:
     - name: Keep monitor and manager on the control node only
       ansible.builtin.command: ceph orch apply {{ item }} --placement={{ ansible_facts.hostname }}
@@ -103,7 +103,12 @@
       ansible.builtin.command: ceph config set global osd_pool_default_size {{ ceph_replicas }}
       changed_when: false
 
-    - name: Write the OSD spec (one OSD per data disk, chosen by size)
+    - name: Apply profile settings
+      ansible.builtin.command: ceph config set {{ item }}
+      loop: "{{ ceph_config }}"
+      changed_when: false
+
+    - name: Write the OSD spec (data disks chosen by size)
       ansible.builtin.copy:
         dest: /etc/ceph/osd-spec.yml
         mode: "0644"
@@ -115,6 +120,7 @@
           spec:
             data_devices:
               size: "{{ data_disk_min_gb }}G:{{ data_disk_max_gb }}G"
+            osds_per_device: {{ ceph_osds_per_device }}
 
     - name: Apply the OSD spec
       ansible.builtin.command: ceph orch apply -i /etc/ceph/osd-spec.yml
@@ -165,7 +171,7 @@
         path: "{{ mount_point }}"
         src: "{{ ansible_facts.default_ipv4.address }}:6789:/"
         fstype: ceph
-        opts: "name=admin,fs={{ ceph_fs_name }}"
+        opts: "name=admin,fs={{ ceph_fs_name }}{{ (',' ~ ceph_mount_opts_extra) if ceph_mount_opts_extra else '' }}"
         state: ephemeral
 
     - name: Create a benchmark directory owned by the normal user
@@ -181,9 +187,14 @@
           echo "===== ceph $c"; ceph $c; echo
         done
         echo "===== rotational flag reported by OSDs"; ceph osd metadata | jq -r '.[] | "osd.\(.id) \(.hostname) rotational=\(.rotational) class=\(.default_device_class)"'
+        echo "===== profile"; echo "{{ ceph_profile }}: osds_per_device={{ ceph_osds_per_device }} data_pg_num={{ ceph_data_pg_num }} mount_opts_extra='{{ ceph_mount_opts_extra }}' config={{ ceph_config }}"
         echo "===== mount"; grep " {{ mount_point }} " /proc/mounts
       register: info
       changed_when: false
+
+    - name: Create the results folder
+      become: false
+      ansible.builtin.file: { path: "{{ info_dir }}", state: directory, mode: "0755" }
 
     - name: Save cluster facts next to the results
       become: false

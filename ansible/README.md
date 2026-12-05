@@ -95,7 +95,7 @@ run can be repeated. Shared settings are in `inventory/group_vars/all.yml`.
 |---|---|
 | `playbooks/fs-common.yml` | fio, Podman, LVM tools, host names on all nodes. Touches no data disks |
 | `playbooks/disk-baseline.yml -e allow_write=true` | Raw speed of the data disks (writes to them; only runs if they are empty) |
-| `playbooks/ceph-deploy.yml` | Ceph 20.2.0 via cephadm: 24 OSDs, 3 copies, CephFS mounted at `/fsbench/cephfs` |
+| `playbooks/ceph-deploy.yml` | Ceph 20.2.0 via cephadm: 24 OSDs, 3 copies, CephFS mounted at `/fsbench/cephfs`. Add `-e @playbooks/vars/ceph-tuned.yml` on a fresh deploy for the tuned profile |
 | `playbooks/ceph-teardown.yml -e confirm=yes` | Remove Ceph and wipe its disks |
 | `playbooks/beegfs-deploy.yml` | BeeGFS 8.4 over TCP: 24 storage targets, no mirroring, mounted at `/fsbench/beegfs`. Needs Secure Boot off on the client. Add `-e @playbooks/vars/beegfs-tuned.yml` for the tuned profile |
 | `playbooks/beegfs-teardown.yml -e confirm=yes` | Remove BeeGFS and wipe its disks |

@@ -71,6 +71,17 @@ ansible-playbook playbooks/ceph-teardown.yml -e confirm=yes
 
 Results: `results/cephfs/` (`summary.md`, `params.txt`, `cluster-info.txt`, `fio/*.json`).
 
+The whole CephFS matrix (default and tuned profile, 8 and 64 jobs, about 30 minutes) is one
+script. It expects no file system to be deployed, and leaves the tuned cluster running:
+
+```bash
+/home/milkyway/src/storage/bench/run_ceph_matrix.sh
+```
+
+The tuned profile is `playbooks/vars/ceph-tuned.yml`: two OSDs per disk (48 in total), 1,024
+placement groups, the `high_client_ops` scheduler profile and a 16 GiB metadata cache. The
+OSD layout is fixed at creation, so switching profile means teardown and redeploy.
+
 ### 5. BeeGFS
 
 BeeGFS's client is a kernel module that is built locally and is not signed, so **Secure Boot
@@ -178,28 +189,35 @@ print(con.sql("SELECT * FROM fio_summary WHERE system = 'cephfs'"))
 ## Results so far
 
 One client, single runs. Sequential tests in MiB/s, the rest in IOPS (files/s for small files).
+"Default" and "tuned" are the profiles described under each system's steps above.
 
-| Test | CephFS, 8 jobs | BeeGFS default, 8 jobs | BeeGFS default, 64 jobs | BeeGFS tuned, 8 jobs | BeeGFS tuned, 64 jobs |
-|---|---:|---:|---:|---:|---:|
-| Sequential write, 1 MiB | 5,560 | 2,389 | 5,689 | 2,992 | 8,098 |
-| Sequential read, 1 MiB | 8,629 | 4,003 | 7,556 | 3,379 | 10,823 |
-| Random write, 4 KiB | 74,940 | 10,998 | 34,912 | 9,534 | 95,972 |
-| Random read, 4 KiB | 252,795 | 10,432 | 33,859 | 8,861 | 88,926 |
-| Random write, one at a time | 280 | 1,029 | 1,003 | 1,180 | 985 |
-| Random read, one at a time | 858 | 993 | 933 | 1,112 | 886 |
-| Small-file create | 2,810 | 2,968 | 468 | 485 | 435 |
-| Small-file read | 8,883 | 4,035 | 3,066 | 1,830 | 13,732 |
+| Test | CephFS default, 8 jobs | CephFS default, 64 jobs | CephFS tuned, 8 jobs | CephFS tuned, 64 jobs | BeeGFS default, 8 jobs | BeeGFS default, 64 jobs | BeeGFS tuned, 8 jobs | BeeGFS tuned, 64 jobs |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Sequential write, 1 MiB | 4,654 | 5,690 | 5,998 | 6,610 | 2,389 | 5,689 | 2,992 | 8,098 |
+| Sequential read, 1 MiB | 9,434 | 9,536 | 10,574 | 10,369 | 4,003 | 7,556 | 3,379 | 10,823 |
+| Random write, 4 KiB | 60,740 | 163,362 | 61,058 | 137,733 | 10,998 | 34,912 | 9,534 | 95,972 |
+| Random read, 4 KiB | 227,966 | 435,106 | 249,656 | 363,446 | 10,432 | 33,859 | 8,861 | 88,926 |
+| Random write, one at a time | 238 | 274 | 264 | 248 | 1,029 | 1,003 | 1,180 | 985 |
+| Random read, one at a time | 771 | 733 | 744 | 736 | 993 | 933 | 1,112 | 886 |
+| Small-file create | 2,441 | 3,358 | 1,969 | 3,764 | 2,968 | 468 | 485 | 435 |
+| Small-file read | 4,377 | 34,453 | 7,688 | 33,698 | 4,035 | 3,066 | 1,830 | 13,732 |
 
 How to read this:
 
 - **Redundancy differs.** CephFS keeps three copies; BeeGFS here keeps one (no mirroring).
-  That is why a single CephFS write takes 3.6 ms and a BeeGFS one about 1 ms.
-- **BeeGFS ignores fio's queue depth.** Its client completes each direct-I/O request inside
-  the submit call, so a job has one request in flight whatever `iodepth` says. With 8 jobs
-  BeeGFS runs 8 requests at a time where CephFS runs 256. Compare BeeGFS at 64 jobs.
-- **BeeGFS defaults cap concurrency.** `connMaxInternodeNum = 12` limits the client to 12
-  requests in flight per server. Raising it (and storage worker threads) to 128 took random
-  I/O at 64 jobs from about 35,000 to about 90,000 IOPS, still limited by the 64 jobs.
+  That is why a single CephFS write takes about 4 ms and a BeeGFS one about 1 ms, and it
+  favours BeeGFS on every write test.
+- **Requests in flight differ at the same job count.** CephFS honours fio's queue depth
+  (8 jobs x 32 = 256 requests, 64 jobs = 2,048). The BeeGFS client completes each direct-I/O
+  request inside the submit call, so it has one request per job (8 or 64).
+- **Ceph tuning made little difference.** Two OSDs per disk, more placement groups and the
+  `high_client_ops` scheduler raised sequential throughput by roughly 10-25% but did not
+  raise random I/O; at 64 jobs the tuned cluster was about 15% lower, which is near the
+  run-to-run spread. The `nowsync` mount option changed nothing: asynchronous create/delete
+  is already the default on this kernel.
+- **BeeGFS tuning mattered a lot.** Its defaults cap the client at 12 requests in flight per
+  server. Raising that and the storage worker threads to 128 took random I/O at 64 jobs from
+  about 35,000 to about 90,000 IOPS, still limited by the 64 jobs.
 - **Small-file numbers on BeeGFS depend on which metadata server owns the directory.**
   New directories are assigned to a random metadata server. Creates ran at about 1,480/s in a
   directory on storage-3 and about 230/s on storage-1 or storage-2 (single thread). The
@@ -207,15 +225,17 @@ How to read this:
   explains part of the gap but not all of it. The 2,968 files/s in the first run was most
   likely a directory on storage-3. Treat BeeGFS small-file rows as not comparable until the
   suite pins the directory to a metadata server.
-- **Run-to-run spread is about 10%** (two default 64-job runs: 38,000 and 34,000 IOPS).
+- **Run-to-run spread is about 10%.** Two BeeGFS default 64-job runs gave 38,000 and 34,000
+  IOPS; two CephFS default 8-job runs gave 253,000 and 228,000 random-read IOPS (the first
+  was before the Secure Boot change and a kernel update, and is no longer in the results).
 - **Latency:** all summaries use total latency (submit plus completion).
 - BeeGFS 8 warns that no licence is installed. It ran without one for these tests; a free
   community licence needs registering the system with the vendor.
 
 ## What is and is not in the database
 
-- In: the raw-disk baseline (3 nodes), the CephFS run, four BeeGFS runs (default and tuned,
-  8 and 64 jobs), and the saved Soft-RoCE runs.
+- In: the raw-disk baseline (3 nodes), four CephFS runs and four BeeGFS runs (default and
+  tuned, 8 and 64 jobs each), and the saved Soft-RoCE runs.
 - Not in: the cross-node jumbo-frame experiments (MTU 3900). Those were run by hand and
   only recorded in `../softroce/README.md`.
 

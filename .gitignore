@@ -7,3 +7,6 @@ softroce/examples/hello_verbs
 __pycache__/
 *.pyc
 *.retry
+
+# Full Ansible logs from bench/run_*.sh
+bench/logs/
