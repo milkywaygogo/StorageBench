@@ -154,7 +154,8 @@ deploy, the fio suite with 8 and 64 jobs, and a breakdown of storage-service lat
 ```bash
 bench/run_3fs_profile.sh tcp                           # unpatched 3FS, configuration only
 bench/run_3fs_profile.sh tcp-inline dev/tcp-inline     # builds the branch first
-bench/run_3fs_profile.sh tcp-inline-wide               # same build, wider client (fastest)
+bench/run_3fs_profile.sh tcp-inline-wide               # same build, wider client
+bench/run_3fs_profile.sh tcp-inline-wide-conn8         # plus 8 TCP connections per peer (fastest)
 bench/run_3fs_profile.sh tcp-rma dev/tcp-rma           # alternative data path
 ```
 
@@ -301,17 +302,20 @@ How to read this:
 
 64 fio jobs. Full table, method and caveats: [`../docs/3fs-tcp.md`](../docs/3fs-tcp.md).
 
-| Test | Soft-RoCE tuned | TCP, unpatched | TCP inline | TCP remote-transfer | TCP inline, wide client |
-|---|---:|---:|---:|---:|---:|
-| Sequential write, 1 MiB (MiB/s) | 212 | 169 | 463 | 436 | 998 |
-| Sequential read, 1 MiB (MiB/s) | 1,070 | 1,889 | 3,273 | 2,454 | 3,236 |
-| Random write, 4 KiB (IOPS) | 477 | 612 | 648 | 516 | 2,720 |
-| Random read, 4 KiB (IOPS) | 10,983 | 16,726 | 19,117 | 10,414 | 31,829 |
-| Random write, one at a time (IOPS) | 50 | 58 | 66 | 55 | 66 |
-| Random read, one at a time (IOPS) | 396 | 603 | 720 | 420 | 658 |
+| Test | Soft-RoCE tuned | TCP, unpatched | TCP inline | TCP remote-transfer | TCP inline, wide client | Wide, 8 connections |
+|---|---:|---:|---:|---:|---:|---:|
+| Sequential write, 1 MiB (MiB/s) | 212 | 169 | 463 | 436 | 998 | 1,696 |
+| Sequential read, 1 MiB (MiB/s) | 1,070 | 1,889 | 3,273 | 2,454 | 3,236 | 7,668 |
+| Random write, 4 KiB (IOPS) | 477 | 612 | 648 | 516 | 2,720 | 2,670 |
+| Random read, 4 KiB (IOPS) | 10,983 | 16,726 | 19,117 | 10,414 | 31,829 | 33,947 |
+| Random write, one at a time (IOPS) | 50 | 58 | 66 | 55 | 66 | 67 |
+| Random read, one at a time (IOPS) | 396 | 603 | 720 | 420 | 658 | 629 |
 
 - The earlier guess above, that the FUSE client's limits cap 3FS, is confirmed for TCP: widening
   the client is what took sequential write from 463 to 998 MiB/s. It was not retried on Soft-RoCE.
+- With 3FS's default of one connection per peer, the client had one TCP stream to each storage
+  node. Eight per peer took sequential read from 3,236 to 7,668 MiB/s and sequential write from
+  998 to 1,696 MiB/s; the 4 KiB tests did not change.
 - A single write still takes about 15 ms on any transport. The storage service's own metrics put
   about 3.2 ms per replica in the chunk engine, and the three replicas run in sequence.
 

@@ -12,25 +12,25 @@ All numbers: one client (the control node), 3 storage nodes, 3 replicas, single 
 
 Sequential tests in MiB/s, the others in IOPS. 64 fio jobs unless noted.
 
-| Test | Soft-RoCE (tuned) | TCP, unpatched | TCP inline | TCP remote-transfer | TCP inline, wide client |
-|---|---:|---:|---:|---:|---:|
-| Results folder | `3fs-tuned` | `3fs-tcp` | `3fs-tcp-inline` | `3fs-tcp-rma` | `3fs-tcp-inline-wide` |
-| 3FS branch | `main` | `main` | `dev/tcp-inline` | `dev/tcp-rma` | `dev/tcp-inline` |
-| Sequential write 1M | 212 | 169 | 463 | 436 | **998** |
-| Sequential read 1M | 1,070 | 1,889 | 3,273 | 2,454 | 3,236 |
-| Random write 4k | 477 | 612 | 648 | 516 | **2,720** |
-| Random read 4k | 10,983 | 16,726 | 19,117 | 10,414 | **31,829** |
-| Mixed 70/30, read part | 1,208 | 1,471 | 1,527 | 1,227 | 5,330 |
-| Mixed 70/30, write part | 530 | 642 | 665 | 537 | 2,291 |
-| Random write 4k, 1 job, depth 1 | 50 (20.1 ms) | 58 (17.3 ms) | 66 (15.2 ms) | 55 (18.2 ms) | 66 (15.2 ms) |
-| Random read 4k, 1 job, depth 1 | 396 (2.5 ms) | 603 (1.7 ms) | 720 (1.4 ms) | 420 (2.4 ms) | 658 (1.5 ms) |
-| Small-file create | 334 | 345 | 362 | 346 | 359 |
-| Small-file read | 10,793 | 16,427 | 18,993 | 10,073 | 22,472 |
+| Test | Soft-RoCE (tuned) | TCP, unpatched | TCP inline | TCP remote-transfer | TCP inline, wide client | TCP inline, wide, 8 connections |
+|---|---:|---:|---:|---:|---:|---:|
+| Results folder | `3fs-tuned` | `3fs-tcp` | `3fs-tcp-inline` | `3fs-tcp-rma` | `3fs-tcp-inline-wide` | `3fs-tcp-inline-wide-conn8` |
+| 3FS branch | `main` | `main` | `dev/tcp-inline` | `dev/tcp-rma` | `dev/tcp-inline` | `dev/tcp-inline` |
+| Sequential write 1M | 212 | 169 | 463 | 436 | **998** | **1,696** |
+| Sequential read 1M | 1,070 | 1,889 | 3,273 | 2,454 | 3,236 | **7,668** |
+| Random write 4k | 477 | 612 | 648 | 516 | **2,720** | 2,670 |
+| Random read 4k | 10,983 | 16,726 | 19,117 | 10,414 | **31,829** | 33,947 |
+| Mixed 70/30, read part | 1,208 | 1,471 | 1,527 | 1,227 | 5,330 | 5,323 |
+| Mixed 70/30, write part | 530 | 642 | 665 | 537 | 2,291 | 2,287 |
+| Random write 4k, 1 job, depth 1 | 50 (20.1 ms) | 58 (17.3 ms) | 66 (15.2 ms) | 55 (18.2 ms) | 66 (15.2 ms) | 67 (14.9 ms) |
+| Random read 4k, 1 job, depth 1 | 396 (2.5 ms) | 603 (1.7 ms) | 720 (1.4 ms) | 420 (2.4 ms) | 658 (1.5 ms) | 629 (1.6 ms) |
+| Small-file create | 334 | 345 | 362 | 346 | 359 | 357 |
+| Small-file read | 10,793 | 16,427 | 18,993 | 10,073 | 22,472 | 23,310 |
 
 No run had fio errors. The 8-job runs are in the same folders without the `-jobs64` suffix.
 
-Best TCP variant against tuned Soft-RoCE: sequential write 4.7x, sequential read 3.0x, random
-write 5.7x, random read 2.9x. Single-request write latency barely moves (20 ms to 15 ms), because
+Best TCP variant (last column) against tuned Soft-RoCE: sequential write 8.0x, sequential read
+7.2x, random write 5.6x, random read 3.1x. Single-request write latency barely moves (20 ms to 15 ms), because
 it is not a network cost (see "Where write time goes").
 
 ## Finding 1: 3FS can already run on TCP, by configuration alone
@@ -84,10 +84,35 @@ Profile `3fs-tcp-inline-wide.yml` (same binary as `tcp-inline`):
 
 This gave the last column of the table. I changed all four settings at once, so which of them
 matters most is not known. Sequential read did not improve (about 3.2 GB/s in every inline run);
-its limit is somewhere else and was not investigated.
+Finding 4 explains why.
 
 The same widening was never tried on Soft-RoCE, so part of the gap between the first and last
 columns may be the client limits rather than the transport.
+
+## Finding 4: one TCP stream per storage node caps large I/O
+
+3FS's default is `max_connections = 1`: one connection per peer. `ss` on the client showed
+exactly one TCP stream to each storage node, so all file data of all fio jobs shared 3 streams.
+Sequential read at 3.2 GB/s is about 9 Gbit/s per stream, on a 100 Gbit/s link.
+
+Profile `3fs-tcp-inline-wide-conn8.yml` is the wide profile plus `max_connections = 8` (24 data
+streams from the client; storage-to-storage forwarding also gets 8 per peer). Same binary.
+
+| Test | 1 connection per peer | 8 connections per peer |
+|---|---:|---:|
+| Sequential read 1M, 64 jobs | 3,236 MiB/s | 7,668 MiB/s |
+| Sequential read 1M, 8 jobs | 3,101 MiB/s | 7,841 MiB/s |
+| Sequential write 1M, 64 jobs | 998 MiB/s | 1,696 MiB/s |
+| Sequential write 1M, 8 jobs | 488 MiB/s | 397 MiB/s |
+| Random read 4k, 64 jobs | 31,829 IOPS | 33,947 IOPS |
+| Random write 4k, 64 jobs | 2,720 IOPS | 2,670 IOPS |
+
+Large sequential I/O was stream-limited: read 2.4x, write 1.7x at 64 jobs. The 4 KiB tests did
+not move, so they are limited by something other than the network (request count, not bytes).
+Sequential read is now about 64 Gbit/s on the wire and is the same with 8 and 64 jobs, so a new
+ceiling exists; it was not investigated, and only the value 8 was tried. The 8-job sequential
+write went down (488 to 397 MiB/s); single run each, so this may be noise, and it was not
+examined.
 
 ## Where write time goes
 
@@ -157,12 +182,13 @@ the RDMA connection manager, and 3FS sets up its queue pairs by hand with `ibv_m
 - **A deployment with no RDMA device at all was not tested.** `rxe0` was still present in every
   TCP run; it was only unused for RPC. 3FS has an `allow_no_usable_devices` switch that should
   cover this.
-- **The dev branches are local only.** They are committed in the 3FS submodule but not pushed to
-  the fork, and the parent repository still points the submodule at `e23f2af`.
+- **The dev branches are on the fork, not upstream.** `dev/tcp-inline` and `dev/tcp-rma` are
+  pushed to `milkywaygogo/3FS`, and this repository pins the submodule to `dev/tcp-inline`
+  (`ec9ea38`). The `3fs-tuned` and `3fs-tcp` columns were measured on `main` (`e23f2af`).
 - **Only the serde unit tests were run** on the patched branches (32 tests, all pass), plus the
   fio suite. 3FS's full test suite was not run.
 - **Failure handling over TCP was not exercised** (node loss, chain resync). Resync uses the
   forwarding path, which the inline limit covers, but it was not tried.
 - Message checksums and an extra copy per hop are inherent in the inline path; no zero-copy work
   was attempted.
-- The cluster is left deployed with the last profile run, `tcp-rma`.
+- The cluster is left deployed with the last profile run, `tcp-inline-wide-conn8`.
