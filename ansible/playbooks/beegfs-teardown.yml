@@ -1,0 +1,69 @@
+# Remove BeeGFS completely and wipe its data disks, so another system can use them.
+# DESTROYS all data in BeeGFS:
+#   ansible-playbook playbooks/beegfs-teardown.yml -e confirm=yes
+- name: Remove client and management service
+  hosts: control
+  become: true
+  tasks:
+    - name: Require confirmation
+      ansible.builtin.assert:
+        that: confirm | default('') == 'yes'
+        fail_msg: "This deletes BeeGFS and all data in it. Re-run with -e confirm=yes"
+
+    - name: Stop client (unmounts) and management service
+      ansible.builtin.systemd: { name: "{{ item }}", state: stopped, enabled: false }
+      loop: [beegfs-client, beegfs-mgmtd]
+      failed_when: false
+
+- name: Remove metadata and storage services, wipe their disks
+  hosts: storage
+  become: true
+  tasks:
+    - name: Stop services
+      ansible.builtin.systemd: { name: "{{ item }}", state: stopped, enabled: false }
+      loop: [beegfs-storage, beegfs-meta]
+      failed_when: false
+
+    - name: Find the disks mounted under /beegfs
+      ansible.builtin.shell: findmnt -rn -o SOURCE,TARGET | awk '$2 ~ "^/beegfs/disk[0-9]+$"'
+      register: mounted
+      changed_when: false
+
+    - name: Unmount and remove from fstab
+      ansible.posix.mount: { path: "{{ item.split()[1] }}", state: absent }
+      loop: "{{ mounted.stdout_lines }}"
+
+    - name: Wipe exactly those disks
+      ansible.builtin.command: wipefs -a {{ item.split()[0] }}
+      loop: "{{ mounted.stdout_lines }}"
+
+    - name: Remove the mount parent
+      ansible.builtin.file: { path: /beegfs, state: absent }
+
+- name: Remove packages and configuration everywhere
+  hosts: all
+  become: true
+  tasks:
+    - name: Purge BeeGFS packages
+      ansible.builtin.apt:
+        name: [beegfs-mgmtd, beegfs-meta, beegfs-storage, beegfs-client, beegfs-tools, libbeegfs-license, libbeegfs-ib]
+        state: absent
+        purge: true
+
+    - name: Forget stale service state
+      ansible.builtin.shell: systemctl daemon-reload && systemctl reset-failed 'beegfs*' || true
+      changed_when: false
+
+    - name: Remove leftover files
+      ansible.builtin.file: { path: "{{ item }}", state: absent }
+      loop: [/etc/beegfs, /var/lib/beegfs, /opt/beegfs, /etc/apt/sources.list.d/beegfs.list, /etc/apt/trusted.gpg.d/beegfs.asc]
+
+- name: Verify the data disks are empty again
+  hosts: storage
+  become: true
+  tasks:
+    - ansible.builtin.import_tasks: tasks/find-data-disks.yml
+    - name: Every data disk must be empty
+      ansible.builtin.assert:
+        that: empty_data_disks | length == data_disks_expected
+        fail_msg: "Not empty after teardown: {{ data_disks | difference(empty_data_disks) }}"

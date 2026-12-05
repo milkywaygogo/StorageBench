@@ -20,3 +20,7 @@ ceph_fs_name: benchfs
 ceph_replicas: 3
 ceph_data_pg_num: 512            # fixed up front so nothing resizes during a benchmark
 ceph_disks_are_ssd: true         # see the raw-disk baseline; Azure reports these disks as rotational
+
+# ---- BeeGFS ----
+beegfs_release: "8.4"            # apt repository https://www.beegfs.io/release/beegfs_<release>
+beegfs_mount: "{{ fs_mount_root }}/beegfs"

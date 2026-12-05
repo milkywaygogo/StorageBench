@@ -1,0 +1,231 @@
+# Deploy BeeGFS and mount it on the control node.
+#   ansible-playbook playbooks/fs-common.yml      (once, first)
+#   ansible-playbook playbooks/beegfs-deploy.yml
+# Layout: management service on the control node; on every storage node one metadata service
+# and one storage target per data disk; client (kernel module) on the control node.
+# Transport is TCP only. Safe to re-run. Remove with beegfs-teardown.yml.
+- name: BeeGFS packages
+  hosts: all
+  become: true
+  tags: packages
+  tasks:
+    - name: Add the BeeGFS signing key
+      ansible.builtin.get_url:
+        url: "https://www.beegfs.io/release/beegfs_{{ beegfs_release }}/gpg/GPG-KEY-beegfs"
+        dest: /etc/apt/trusted.gpg.d/beegfs.asc
+        mode: "0644"
+
+    - name: Add the BeeGFS apt repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/beegfs.list
+        mode: "0644"
+        content: "deb [signed-by=/etc/apt/trusted.gpg.d/beegfs.asc] https://www.beegfs.io/release/beegfs_{{ beegfs_release }} {{ ansible_facts.distribution_release }} non-free\n"
+
+    # install_recommends off: otherwise libbeegfs-ib (the RDMA library) comes along; this test is TCP only.
+    - name: Install BeeGFS services for this node's role
+      ansible.builtin.apt:
+        update_cache: true
+        install_recommends: false
+        name: >-
+          {{ ['beegfs-tools']
+             + (['beegfs-mgmtd', 'beegfs-client', 'linux-headers-' ~ ansible_facts.kernel] if inventory_hostname in groups['control'] else [])
+             + (['beegfs-meta', 'beegfs-storage', 'xfsprogs'] if inventory_hostname in groups['storage'] else []) }}
+
+- name: Shared connection secret
+  hosts: control
+  become: true
+  tasks:
+    - name: Create the secret once
+      ansible.builtin.shell: umask 077 && head -c 128 /dev/urandom | base64 -w0 > /etc/beegfs/conn.auth
+      args: { creates: /etc/beegfs/conn.auth }
+
+    - name: Read the secret
+      ansible.builtin.slurp: { src: /etc/beegfs/conn.auth }
+      register: conn_auth
+      no_log: true
+
+- name: Distribute the connection secret
+  hosts: storage
+  become: true
+  tasks:
+    - name: Install the secret
+      ansible.builtin.copy:
+        dest: /etc/beegfs/conn.auth
+        content: "{{ hostvars[groups['control'][0]].conn_auth.content | b64decode }}"
+        mode: "0400"
+      no_log: true
+
+- name: Management service
+  hosts: control
+  become: true
+  tasks:
+    # TLS for the management API is switched off: private test subnet, and the connection secret still applies.
+    - name: Disable TLS on the management API
+      ansible.builtin.lineinfile:
+        path: /etc/beegfs/beegfs-mgmtd.toml
+        regexp: '^#? ?tls-disable = '
+        line: "tls-disable = true"
+      notify: Restart mgmtd
+
+    - name: Initialise the management database
+      ansible.builtin.command: /opt/beegfs/sbin/beegfs-mgmtd --init
+      args: { creates: /var/lib/beegfs/mgmtd.sqlite }
+
+    - name: Enable and start the management service
+      ansible.builtin.systemd: { name: beegfs-mgmtd, enabled: true, state: started }
+  handlers:
+    - name: Restart mgmtd
+      ansible.builtin.systemd: { name: beegfs-mgmtd, state: restarted }
+
+- name: Metadata and storage services
+  hosts: storage
+  become: true
+  vars:
+    mgmt_ip: "{{ hostvars[groups['control'][0]].ansible_facts.default_ipv4.address }}"
+    server_id: "{{ inventory_hostname | regex_search('[0-9]+$') }}"     # storage-2 -> 2
+    marker: /etc/beegfs/.fsbench-disks
+  tasks:
+    - ansible.builtin.import_tasks: tasks/find-data-disks.yml
+
+    - name: Were the disks already prepared by this playbook?
+      ansible.builtin.stat: { path: "{{ marker }}" }
+      register: prepared
+
+    - name: Require the expected number of data disks, all empty on first deploy
+      ansible.builtin.assert:
+        that:
+          - data_disks | length == data_disks_expected
+          - prepared.stat.exists or (empty_data_disks | length == data_disks_expected)
+        fail_msg: "Expected {{ data_disks_expected }} empty data disks; found {{ data_disks }}, empty: {{ empty_data_disks }}"
+
+    - name: Prepare the data disks (first deploy only)
+      when: not prepared.stat.exists
+      block:
+        - name: Format each data disk as XFS
+          community.general.filesystem: { fstype: xfs, dev: "{{ item }}" }
+          loop: "{{ data_disks | sort }}"
+
+        - name: Read the file system UUIDs
+          ansible.builtin.command: blkid -s UUID -o value {{ item }}
+          loop: "{{ data_disks | sort }}"
+          register: uuids
+          changed_when: false
+
+        - name: Mount them at /beegfs/disk1..N (by UUID, since disk names can change)
+          ansible.posix.mount:
+            path: "/beegfs/disk{{ idx + 1 }}"
+            src: "UUID={{ item.stdout }}"
+            fstype: xfs
+            opts: noatime,nodiratime,nofail
+            state: mounted
+          loop: "{{ uuids.results }}"
+          loop_control: { index_var: idx, label: "{{ item.item }} -> /beegfs/disk{{ idx + 1 }}" }
+
+        - name: Remember that the disks are prepared
+          ansible.builtin.copy:
+            dest: "{{ marker }}"
+            content: "{{ data_disks | sort | join('\n') }}\n"
+            mode: "0644"
+
+    - name: Use TCP only (a Soft-RoCE device exists on these nodes; keep it out of this test)
+      ansible.builtin.lineinfile:
+        path: "/etc/beegfs/beegfs-{{ item }}.conf"
+        regexp: '^connUseRDMA\s*='
+        line: "connUseRDMA                  = false"
+      loop: [meta, storage]
+      notify: Restart services
+
+    - name: Initialise the metadata directory (on the first data disk)
+      ansible.builtin.shell: >-
+        grep -Eq '^storeMetaDirectory\s*=\s*/' /etc/beegfs/beegfs-meta.conf ||
+        /opt/beegfs/sbin/beegfs-setup-meta -p /beegfs/disk1/meta -s {{ server_id }} -m {{ mgmt_ip }}
+      register: setup_meta
+      changed_when: "'Preparing' in setup_meta.stdout or setup_meta.stdout | length > 0"
+
+    - name: Initialise one storage target per data disk
+      ansible.builtin.shell: >-
+        grep -Eq '^storeStorageDirectory\s*=.*/beegfs/disk{{ item }}/storage' /etc/beegfs/beegfs-storage.conf ||
+        /opt/beegfs/sbin/beegfs-setup-storage -p /beegfs/disk{{ item }}/storage
+        -s {{ server_id }} -i {{ server_id | int * 100 + item }} -m {{ mgmt_ip }}
+      loop: "{{ range(1, data_disks_expected + 1) | list }}"
+      register: setup_storage
+      changed_when: setup_storage.stdout | length > 0
+
+    - name: Enable and start metadata and storage services
+      ansible.builtin.systemd: { name: "{{ item }}", enabled: true, state: started }
+      loop: [beegfs-meta, beegfs-storage]
+  handlers:
+    - name: Restart services
+      ansible.builtin.systemd: { name: "{{ item }}", state: restarted }
+      loop: [beegfs-meta, beegfs-storage]
+
+- name: Client on the control node
+  hosts: control
+  become: true
+  vars:
+    mgmt_ip: "{{ ansible_facts.default_ipv4.address }}"
+    info_dir: "{{ bench_results_dir }}/beegfs"
+    cli: "/opt/beegfs/sbin/beegfs --tls-disable --mgmtd-addr {{ mgmt_ip }}:8010"
+    total_targets: "{{ groups['storage'] | length * data_disks_expected }}"
+  tasks:
+    - name: Point the client at the management service
+      ansible.builtin.command: /opt/beegfs/sbin/beegfs-setup-client -m {{ mgmt_ip }}
+      changed_when: false
+
+    - name: Use TCP only
+      ansible.builtin.lineinfile:
+        path: /etc/beegfs/beegfs-client.conf
+        regexp: '^connUseRDMA\s*='
+        line: "connUseRDMA                   = false"
+
+    - name: Set the mount point
+      ansible.builtin.copy:
+        dest: /etc/beegfs/beegfs-mounts.conf
+        content: "{{ beegfs_mount }} /etc/beegfs/beegfs-client.conf\n"
+        mode: "0644"
+
+    - name: Create the mount point
+      ansible.builtin.file: { path: "{{ beegfs_mount }}", state: directory, mode: "0755" }
+
+    - name: Wait until every storage target has registered
+      ansible.builtin.shell: "{{ cli }} target list 2>/dev/null | grep -cE '^s:' || true"
+      register: targets
+      changed_when: false
+      until: targets.stdout | int == total_targets | int
+      retries: 30
+      delay: 5
+
+    - name: Build the kernel module and mount (first start compiles the module)
+      ansible.builtin.systemd: { name: beegfs-client, enabled: true, state: started }
+
+    - name: Confirm the mount
+      ansible.builtin.command: findmnt -n -t beegfs {{ beegfs_mount }}
+      changed_when: false
+
+    - name: Create a benchmark directory owned by the normal user
+      ansible.builtin.file:
+        path: "{{ beegfs_mount }}/bench"
+        state: directory
+        owner: "{{ ceph_ssh_user }}"
+        mode: "0755"
+
+    - name: Collect cluster facts for the record
+      ansible.builtin.shell: |
+        echo "===== version"; {{ cli }} version 2>&1; modinfo beegfs 2>/dev/null | grep -E "^(version|vermagic)"
+        for c in "node list" "target list" "pool list" "mirror list" "health check" "license"; do
+          echo; echo "===== beegfs $c"; {{ cli }} $c 2>&1
+        done
+        echo; echo "===== stripe pattern of the benchmark directory"; {{ cli }} entry info {{ beegfs_mount }}/bench 2>&1
+        echo; echo "===== non-default settings"
+        echo "client: $(grep -E '^(connUseRDMA|sysMgmtdHost)' /etc/beegfs/beegfs-client.conf | tr -s ' ' | paste -sd';')"
+        echo; echo "===== mount"; grep " {{ beegfs_mount }} " /proc/mounts; df -h {{ beegfs_mount }} | tail -1
+      register: info
+      changed_when: false
+      failed_when: false
+
+    - name: Save cluster facts next to the results
+      become: false
+      ansible.builtin.copy:
+        dest: "{{ info_dir }}/cluster-info.txt"
+        content: "{{ info.stdout }}\n"
+        mode: "0644"
