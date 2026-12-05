@@ -71,7 +71,41 @@ ansible-playbook playbooks/ceph-teardown.yml -e confirm=yes
 
 Results: `results/cephfs/` (`summary.md`, `params.txt`, `cluster-info.txt`, `fio/*.json`).
 
-### 5. Rebuild the database
+### 5. BeeGFS
+
+BeeGFS's client is a kernel module that is built locally and is not signed, so **Secure Boot
+must be off on the client node** (check with `mokutil --sb-state`). On Azure that means
+stop (deallocate), change the setting, start; local disks are erased by the deallocation.
+
+Deploy (about 3 minutes): BeeGFS 8.4 over TCP, management service on the control node, a
+metadata service and one XFS storage target per data disk on each storage node (24 targets),
+no mirroring, client mounted at `/fsbench/beegfs`.
+
+```bash
+ansible-playbook playbooks/beegfs-deploy.yml
+ansible-playbook playbooks/bench-fio.yml -e bench_label=beegfs -e bench_dir=/fsbench/beegfs/bench
+ansible-playbook playbooks/bench-fio.yml -e bench_label=beegfs-jobs64 -e bench_dir=/fsbench/beegfs/bench -e bench_jobs=64 -e bench_file_gb=1
+```
+
+Tuned profile (more client connections and storage worker threads; settings in
+`playbooks/vars/beegfs-tuned.yml`). Re-running the deploy playbook with it reconfigures the
+running system in place:
+
+```bash
+ansible-playbook playbooks/beegfs-deploy.yml -e @playbooks/vars/beegfs-tuned.yml
+ansible-playbook playbooks/bench-fio.yml -e bench_label=beegfs-tuned -e bench_dir=/fsbench/beegfs/bench
+ansible-playbook playbooks/bench-fio.yml -e bench_label=beegfs-tuned-jobs64 -e bench_dir=/fsbench/beegfs/bench -e bench_jobs=64 -e bench_file_gb=1
+```
+
+Remove it and wipe its disks:
+
+```bash
+ansible-playbook playbooks/beegfs-teardown.yml -e confirm=yes
+```
+
+Only one file system can be deployed at a time: each one takes all 24 data disks.
+
+### 6. Rebuild the database
 
 ```bash
 cd /home/milkyway/src/storage && uv run bench/build_db.py
@@ -94,10 +128,10 @@ direct I/O (no client page cache) with the `libaio` engine.
 | mixed-70r30w-4k | 70% reads, 30% writes, same shape |
 | rand-write-4k-qd1 | One job, one request at a time: per-operation write latency |
 | rand-read-4k-qd1 | One job, one request at a time: per-operation read latency |
-| smallfile-create | 8 jobs each create 5,000 files of 4 KiB. IOPS means files per second |
+| smallfile-create | Create 40,000 files of 4 KiB in total, split across the jobs. IOPS means files per second |
 | smallfile-read | Read those 40,000 files |
 
-Options: `-e bench_runtime=60 -e bench_file_gb=4 -e bench_jobs=8`. The exact arguments of
+Options: `-e bench_runtime=60 -e bench_file_gb=4 -e bench_jobs=8 -e bench_small_files=40000`. The exact arguments of
 each run are saved in `results/<label>/params.txt`.
 
 To benchmark another file system, mount it under `/fsbench/<name>` and run the same
@@ -141,9 +175,47 @@ con = duckdb.connect("bench/results.duckdb", read_only=True)
 print(con.sql("SELECT * FROM fio_summary WHERE system = 'cephfs'"))
 ```
 
+## Results so far
+
+One client, single runs. Sequential tests in MiB/s, the rest in IOPS (files/s for small files).
+
+| Test | CephFS, 8 jobs | BeeGFS default, 8 jobs | BeeGFS default, 64 jobs | BeeGFS tuned, 8 jobs | BeeGFS tuned, 64 jobs |
+|---|---:|---:|---:|---:|---:|
+| Sequential write, 1 MiB | 5,560 | 2,389 | 5,689 | 2,992 | 8,098 |
+| Sequential read, 1 MiB | 8,629 | 4,003 | 7,556 | 3,379 | 10,823 |
+| Random write, 4 KiB | 74,940 | 10,998 | 34,912 | 9,534 | 95,972 |
+| Random read, 4 KiB | 252,795 | 10,432 | 33,859 | 8,861 | 88,926 |
+| Random write, one at a time | 280 | 1,029 | 1,003 | 1,180 | 985 |
+| Random read, one at a time | 858 | 993 | 933 | 1,112 | 886 |
+| Small-file create | 2,810 | 2,968 | 468 | 485 | 435 |
+| Small-file read | 8,883 | 4,035 | 3,066 | 1,830 | 13,732 |
+
+How to read this:
+
+- **Redundancy differs.** CephFS keeps three copies; BeeGFS here keeps one (no mirroring).
+  That is why a single CephFS write takes 3.6 ms and a BeeGFS one about 1 ms.
+- **BeeGFS ignores fio's queue depth.** Its client completes each direct-I/O request inside
+  the submit call, so a job has one request in flight whatever `iodepth` says. With 8 jobs
+  BeeGFS runs 8 requests at a time where CephFS runs 256. Compare BeeGFS at 64 jobs.
+- **BeeGFS defaults cap concurrency.** `connMaxInternodeNum = 12` limits the client to 12
+  requests in flight per server. Raising it (and storage worker threads) to 128 took random
+  I/O at 64 jobs from about 35,000 to about 90,000 IOPS, still limited by the 64 jobs.
+- **Small-file numbers on BeeGFS depend on which metadata server owns the directory.**
+  New directories are assigned to a random metadata server. Creates ran at about 1,480/s in a
+  directory on storage-3 and about 230/s on storage-1 or storage-2 (single thread). The
+  client's network round trip is about 0.5 ms to storage-3 and 1.2 ms to the other two, which
+  explains part of the gap but not all of it. The 2,968 files/s in the first run was most
+  likely a directory on storage-3. Treat BeeGFS small-file rows as not comparable until the
+  suite pins the directory to a metadata server.
+- **Run-to-run spread is about 10%** (two default 64-job runs: 38,000 and 34,000 IOPS).
+- **Latency:** all summaries use total latency (submit plus completion).
+- BeeGFS 8 warns that no licence is installed. It ran without one for these tests; a free
+  community licence needs registering the system with the vendor.
+
 ## What is and is not in the database
 
-- In: the raw-disk baseline (3 nodes), the CephFS run, and the saved Soft-RoCE runs.
+- In: the raw-disk baseline (3 nodes), the CephFS run, four BeeGFS runs (default and tuned,
+  8 and 64 jobs), and the saved Soft-RoCE runs.
 - Not in: the cross-node jumbo-frame experiments (MTU 3900). Those were run by hand and
   only recorded in `../softroce/README.md`.
 
@@ -152,5 +224,4 @@ print(con.sql("SELECT * FROM fio_summary WHERE system = 'cephfs'"))
 - Each test ran once; there are no repeat runs yet, so small differences are not meaningful.
 - All load comes from one client. Results are what one client can get, not cluster capacity.
 - The sequential write test only lasts as long as it takes to write 32 GiB (about 6 s on CephFS).
-- `ceph-teardown.yml` has cleanly removed a cluster that had no OSDs yet; it has not yet
-  been run against a full cluster.
+- Both teardown playbooks have been run against full deployments and leave all disks empty.

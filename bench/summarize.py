@@ -13,9 +13,13 @@ def row(path):
         s = j[side]
         if s["io_bytes"] == 0:
             continue
-        lat = s.get("clat_ns") or s.get("lat_ns")
-        p99 = lat.get("percentile", {}).get("99.000000", 0) / 1e6
-        out.append((path.stem, side, s["bw_bytes"] / 2**20, s["iops"], lat["mean"] / 1e6, p99))
+        # Total latency (submit + complete). Completion latency alone reads 0 on file systems
+        # that finish each request synchronously inside the submit call (e.g. the BeeGFS client).
+        mean = s["lat_ns"]["mean"] / 1e6
+        clat = s.get("clat_ns", {})
+        sync = clat.get("mean", 0) < 0.05 * s["lat_ns"]["mean"]   # percentiles are of completion latency only
+        p99 = float("nan") if sync else clat.get("percentile", {}).get("99.000000", 0) / 1e6
+        out.append((path.stem, side, s["bw_bytes"] / 2**20, s["iops"], mean, p99))
     return out
 
 for d in sys.argv[1:]:
@@ -28,4 +32,4 @@ for d in sys.argv[1:]:
     print("|---|---|---:|---:|---:|---:|")
     for f in files:
         for name, side, bw, iops, mean, p99 in row(f):
-            print(f"| {name} | {side} | {bw:,.0f} | {iops:,.0f} | {mean:.2f} | {p99:.2f} |")
+            print(f"| {name} | {side} | {bw:,.0f} | {iops:,.0f} | {mean:.2f} | {'n/a' if p99 != p99 else f'{p99:.2f}'} |")

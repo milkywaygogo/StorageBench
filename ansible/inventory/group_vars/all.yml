@@ -24,3 +24,7 @@ ceph_disks_are_ssd: true         # see the raw-disk baseline; Azure reports thes
 # ---- BeeGFS ----
 beegfs_release: "8.4"            # apt repository https://www.beegfs.io/release/beegfs_<release>
 beegfs_mount: "{{ fs_mount_root }}/beegfs"
+# Tuning. These are BeeGFS's own defaults; override with -e @playbooks/vars/beegfs-tuned.yml
+beegfs_profile: default            # names the results folder: beegfs (default) or beegfs-<profile>
+beegfs_conn_max_internode: 12      # client: max connections to each server = max requests in flight per server
+beegfs_storage_workers: 12         # storage server: worker threads

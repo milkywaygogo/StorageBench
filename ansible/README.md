@@ -97,6 +97,8 @@ run can be repeated. Shared settings are in `inventory/group_vars/all.yml`.
 | `playbooks/disk-baseline.yml -e allow_write=true` | Raw speed of the data disks (writes to them; only runs if they are empty) |
 | `playbooks/ceph-deploy.yml` | Ceph 20.2.0 via cephadm: 24 OSDs, 3 copies, CephFS mounted at `/fsbench/cephfs` |
 | `playbooks/ceph-teardown.yml -e confirm=yes` | Remove Ceph and wipe its disks |
+| `playbooks/beegfs-deploy.yml` | BeeGFS 8.4 over TCP: 24 storage targets, no mirroring, mounted at `/fsbench/beegfs`. Needs Secure Boot off on the client. Add `-e @playbooks/vars/beegfs-tuned.yml` for the tuned profile |
+| `playbooks/beegfs-teardown.yml -e confirm=yes` | Remove BeeGFS and wipe its disks |
 | `playbooks/bench-fio.yml -e bench_label=<name> -e bench_dir=<dir>` | The 9-test fio suite, for any mount point |
 
 Full CephFS run:
@@ -131,5 +133,5 @@ with the Reader role, or `az login`). It has not been tested here.
 ## Status
 
 - Tested: `base.yml`, `fs-common.yml`, `disk-baseline.yml`, `ceph-deploy.yml` and `bench-fio.yml` on all four nodes; cloud-init on three new instances.
-- Partly tested: `ceph-teardown.yml` removed a bootstrap-only cluster cleanly; not yet run against a cluster with OSDs.
+- Tested: both teardown playbooks against full deployments, and the BeeGFS deploy in default and tuned profiles.
 - Not tested: dynamic inventory.

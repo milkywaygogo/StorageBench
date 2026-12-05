@@ -135,6 +135,13 @@
       loop: [meta, storage]
       notify: Restart services
 
+    - name: Set storage worker threads
+      ansible.builtin.lineinfile:
+        path: /etc/beegfs/beegfs-storage.conf
+        regexp: '^tuneNumWorkers\s*='
+        line: "tuneNumWorkers               = {{ beegfs_storage_workers }}"
+      notify: Restart services
+
     - name: Initialise the metadata directory (on the first data disk)
       ansible.builtin.shell: >-
         grep -Eq '^storeMetaDirectory\s*=\s*/' /etc/beegfs/beegfs-meta.conf ||
@@ -164,7 +171,7 @@
   become: true
   vars:
     mgmt_ip: "{{ ansible_facts.default_ipv4.address }}"
-    info_dir: "{{ bench_results_dir }}/beegfs"
+    info_dir: "{{ bench_results_dir }}/beegfs{{ '' if beegfs_profile == 'default' else '-' ~ beegfs_profile }}"
     cli: "/opt/beegfs/sbin/beegfs --tls-disable --mgmtd-addr {{ mgmt_ip }}:8010"
     total_targets: "{{ groups['storage'] | length * data_disks_expected }}"
   tasks:
@@ -177,6 +184,13 @@
         path: /etc/beegfs/beegfs-client.conf
         regexp: '^connUseRDMA\s*='
         line: "connUseRDMA                   = false"
+
+    - name: Set client connections per server
+      ansible.builtin.lineinfile:
+        path: /etc/beegfs/beegfs-client.conf
+        regexp: '^connMaxInternodeNum\s*='
+        line: "connMaxInternodeNum           = {{ beegfs_conn_max_internode }}"
+      register: client_tuning
 
     - name: Set the mount point
       ansible.builtin.copy:
@@ -196,7 +210,10 @@
       delay: 5
 
     - name: Build the kernel module and mount (first start compiles the module)
-      ansible.builtin.systemd: { name: beegfs-client, enabled: true, state: started }
+      ansible.builtin.systemd:
+        name: beegfs-client
+        enabled: true
+        state: "{{ 'restarted' if client_tuning is changed else 'started' }}"   # a restart remounts with the new settings
 
     - name: Confirm the mount
       ansible.builtin.command: findmnt -n -t beegfs {{ beegfs_mount }}
@@ -217,15 +234,22 @@
         done
         echo; echo "===== stripe pattern of the benchmark directory"; {{ cli }} entry info {{ beegfs_mount }}/bench 2>&1
         echo; echo "===== non-default settings"
-        echo "client: $(grep -E '^(connUseRDMA|sysMgmtdHost)' /etc/beegfs/beegfs-client.conf | tr -s ' ' | paste -sd';')"
+        echo "profile: {{ beegfs_profile }}"
+        echo "client: $(grep -E '^(connUseRDMA|sysMgmtdHost|connMaxInternodeNum)' /etc/beegfs/beegfs-client.conf | tr -s ' ' | paste -sd';')"
+        echo "storage servers: connUseRDMA = false; tuneNumWorkers = {{ beegfs_storage_workers }}"
         echo; echo "===== mount"; grep " {{ beegfs_mount }} " /proc/mounts; df -h {{ beegfs_mount }} | tail -1
       register: info
       changed_when: false
       failed_when: false
 
+    - name: Create the results folder
+      become: false
+      ansible.builtin.file: { path: "{{ info_dir }}", state: directory, mode: "0755" }
+
+    # The licence hint printed by the CLI embeds system identifiers; keep them out of the record.
     - name: Save cluster facts next to the results
       become: false
       ansible.builtin.copy:
         dest: "{{ info_dir }}/cluster-info.txt"
-        content: "{{ info.stdout }}\n"
+        content: "{{ info.stdout | regex_replace('(https://beegfs\\.io/license/)\\?\\S*', '\\1?<system-specific parameters removed>') }}\n"
         mode: "0644"

@@ -1,0 +1,6 @@
+# Tuned BeeGFS profile. Apply with:
+#   ansible-playbook playbooks/beegfs-deploy.yml -e @playbooks/vars/beegfs-tuned.yml
+# Raises the concurrency limits that capped random I/O at about 38,000 IOPS in the default run.
+beegfs_profile: tuned
+beegfs_conn_max_internode: 128     # client connections per server (default 12)
+beegfs_storage_workers: 128        # worker threads per storage server (default 12)

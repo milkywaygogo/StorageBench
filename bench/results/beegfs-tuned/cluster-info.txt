@@ -1,0 +1,152 @@
+===== version
+Version: 8.4.2 | Commit 41b671fdabd9f41b8df428da2bf3f90ea3e37f51 | Built: 2026-12-03T19:26:39Z
+
+Hint: The version displayed here is that of the command line tool, which may differ from BeeGFS itself.
+version:        8.4.2
+vermagic:       7.0.0-1021-azure SMP preempt mod_unload modversions 
+
+===== beegfs node list
+ID    TYPE        ALIAS                           
+c:2   client      c7F7F-6B136377-cpusysj7v000000  
+m:1   meta        node_meta_1                     
+m:2   meta        node_meta_2                     
+m:3   meta        node_meta_3                     
+s:1   storage     node_storage_1                  
+s:2   storage     node_storage_2                  
+s:3   storage     node_storage_3                  
+mg:1  management  management                      
+
+WARNING: This system does not have a valid license installed.
+To avoid disruptions, run 'beegfs license' and follow the required steps.
+Reason: Error getting license data: no license loaded. Please load a license certificate first.
+WARNING: One or more health checks are failing, run 'beegfs health check' for more details. Set the global disable-alerts flag to turn off this message.
+
+===== beegfs target list
+ID     TYPE     ALIAS               NODE  STORAGE_POOL  
+m:1    meta     target_meta_1       m:1   (n/a)         
+m:2    meta     target_meta_2       m:2   (n/a)         
+m:3    meta     target_meta_3       m:3   (n/a)         
+s:101  storage  target_storage_101  s:1   s:1           
+s:102  storage  target_storage_102  s:1   s:1           
+s:103  storage  target_storage_103  s:1   s:1           
+s:104  storage  target_storage_104  s:1   s:1           
+s:105  storage  target_storage_105  s:1   s:1           
+s:106  storage  target_storage_106  s:1   s:1           
+s:107  storage  target_storage_107  s:1   s:1           
+s:108  storage  target_storage_108  s:1   s:1           
+s:201  storage  target_storage_201  s:2   s:1           
+s:202  storage  target_storage_202  s:2   s:1           
+s:203  storage  target_storage_203  s:2   s:1           
+s:204  storage  target_storage_204  s:2   s:1           
+s:205  storage  target_storage_205  s:2   s:1           
+s:206  storage  target_storage_206  s:2   s:1           
+s:207  storage  target_storage_207  s:2   s:1           
+s:208  storage  target_storage_208  s:2   s:1           
+s:301  storage  target_storage_301  s:3   s:1           
+s:302  storage  target_storage_302  s:3   s:1           
+s:303  storage  target_storage_303  s:3   s:1           
+s:304  storage  target_storage_304  s:3   s:1           
+s:305  storage  target_storage_305  s:3   s:1           
+s:306  storage  target_storage_306  s:3   s:1           
+s:307  storage  target_storage_307  s:3   s:1           
+s:308  storage  target_storage_308  s:3   s:1           
+
+WARNING: This system does not have a valid license installed.
+To avoid disruptions, run 'beegfs license' and follow the required steps.
+Reason: Error getting license data: no license loaded. Please load a license certificate first.
+WARNING: One or more health checks are failing, run 'beegfs health check' for more details. Set the global disable-alerts flag to turn off this message.
+
+===== beegfs pool list
+ID   ALIAS                 TARGETS                                                                                                                                          MIRRORS  
+s:1  storage_pool_default  s:101,s:102,s:103,s:104,s:105,s:106,s:107,s:108,s:201,s:202,s:203,s:204,s:205,s:206,s:207,s:208,s:301,s:302,s:303,s:304,s:305,s:306,s:307,s:308           
+
+WARNING: This system does not have a valid license installed.
+To avoid disruptions, run 'beegfs license' and follow the required steps.
+Reason: Error getting license data: no license loaded. Please load a license certificate first.
+WARNING: One or more health checks are failing, run 'beegfs health check' for more details. Set the global disable-alerts flag to turn off this message.
+
+===== beegfs mirror list
+Error: no mirrors configured
+
+===== beegfs health check
+#######################################################
+   Running Health Check for beegfs://172.21.0.4:8010
+(Filesystem UUID: cc0b8ed6-87cf-4804-9f53-f2130c374717)
+#######################################################
+##########################
+>>>>> General Checks <<<<<
+##########################
+
+⚠️  Management TLS -> Not in use.
+🛑 License Status -> No valid license found. Run 'beegfs license' for more details.
+
+###################################
+>>>>> Checking for Busy Nodes <<<<<
+###################################
+
+✅ Busy Metadata Nodes -> Number of queued requests does not exceed the degraded (16) or critical (512) thresholds.
+✅ Busy Storage Nodes -> Number of queued requests does not exceed the degraded (16) or critical (512) thresholds.
+
+############################
+>>>>> Checking Targets <<<<<
+############################
+
+✅ Reachability -> All targets are responding.
+✅ Consistency -> All mirrors are synchronized.
+✅ Available Capacity -> All targets have sufficient free space based on the thresholds defined by the management service's configuration.
+✅ Mapping Status -> All targets are mapped to a storage node.
+
+HINT: This mode does not check file system consistency. To check for file system inconsistencies,
+      you can run 'beegfs-fsck --checkfs --readOnly' and consult with ThinkParQ support.
+
+################################################
+>>>>> Checking Connections to Server Nodes <<<<<
+################################################
+==================================================================================
+Client ID: c7F7F-6B136377-cpusysj7v000000 (beegfs://172.21.0.4 -> /fsbench/beegfs)
+==================================================================================
+
+✅ Fallbacks -> All connections are using preferred NICs and protocols.
+
+
+Error: one or more checks failed
+
+===== beegfs license
+The system does not appear to have a valid community or enterprise license certificate loaded.
+
+If you already have a community or enterprise license place it at /etc/beegfs/license.pem on the server running the management service then run: beegfs license --reload
+
+If you need a license:
+
+* Enterprise licenses are available by contacting licensing@thinkparq.com.
+* Community licenses are available free of charge, however we require you to share some information to help us improve BeeGFS.
+
+When using BeeGFS, use this link to generate a BeeGFS community license specific to this system:
+
+  https://beegfs.io/license/?<system-specific parameters removed>
+
+When using BeeOND, use this link to generate a BeeOND community license that is independent of this specific system:
+
+  https://beegfs.io/license?beeond⏎
+
+If you have any questions please reach out to licensing@thinkparq.com.
+
+Error: Error getting license data: no license loaded. Please load a license certificate first
+
+===== stripe pattern of the benchmark directory
+PATH    ENTRY_ID      TYPE       META_NODE  META_MIRROR   STORAGE_POOL              STRIPE_PATTERN  STORAGE_TARGETS  STORAGE_MIRRORS  REMOTE_TARGETS  COOL_DOWN  ACCESS  STATE  
+/bench  1-6B135C6E-1  directory  m:1        (unmirrored)  storage_pool_default (1)  RAID0 (4x512K)  (directory)      (directory)      (none)          (n/a)      (n/a)   (n/a)  
+
+WARNING: This system does not have a valid license installed.
+To avoid disruptions, run 'beegfs license' and follow the required steps.
+Reason: Error getting license data: no license loaded. Please load a license certificate first.
+WARNING: One or more health checks are failing, run 'beegfs health check' for more details. Set the global disable-alerts flag to turn off this message.
+
+===== non-default settings
+profile: tuned
+client: sysMgmtdHost = 172.21.0.4;connMaxInternodeNum = 128;connUseRDMA = false
+storage servers: connUseRDMA = false; tuneNumWorkers = 128
+
+===== mount
+beegfs_nodev /fsbench/beegfs beegfs rw,nosuid,relatime,cfgFile=/etc/beegfs/beegfs-client.conf,sysMgmtdHost=172.21.0.4 0 0
+beegfs_nodev     21T  476G   21T   3% /fsbench/beegfs

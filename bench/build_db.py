@@ -67,16 +67,22 @@ def fio_rows():
             s = job[op]
             if not s["io_bytes"]:
                 continue
-            lat = s.get("clat_ns") or s.get("lat_ns") or {}
+            lat = s.get("clat_ns") or {}
+            total = s.get("lat_ns") or {}
+            # Completed inside the submit call: completion latency (and its percentiles) is meaningless.
+            sync = lat.get("mean", 0) < 0.05 * total.get("mean", 1)
             rows.append(dict(
                 run_id=run_id, system=system, node=node, scope=scope, test=test, op=op,
                 rw=opts.get("rw"), block_size=opts.get("bs"),
                 iodepth=int(opts.get("iodepth", 1)), numjobs=len(data["jobs"]) if scope == "eight disks" else int(opts.get("numjobs", 1)),
                 runtime_s=s["runtime"] / 1000, io_bytes=s["io_bytes"], total_ios=s["total_ios"],
                 mib_per_s=s["bw_bytes"] / 2**20, iops=s["iops"],
-                lat_mean_ms=ms(lat.get("mean")), lat_p50_ms=ms(pct(lat, "50.000000")),
-                lat_p95_ms=ms(pct(lat, "95.000000")), lat_p99_ms=ms(pct(lat, "99.000000")),
-                lat_p999_ms=ms(pct(lat, "99.900000")), lat_max_ms=ms(lat.get("max")),
+                lat_mean_ms=ms(total.get("mean")),
+                lat_p50_ms=None if sync else ms(pct(lat, "50.000000")),
+                lat_p95_ms=None if sync else ms(pct(lat, "95.000000")),
+                lat_p99_ms=None if sync else ms(pct(lat, "99.000000")),
+                lat_p999_ms=None if sync else ms(pct(lat, "99.900000")),
+                lat_max_ms=ms(total.get("max")), completes_synchronously=sync,
                 source_file=str(path.relative_to(HERE.parent)),
             ))
     return list(runs.values()), rows
@@ -140,7 +146,7 @@ def main():
             rw VARCHAR, block_size VARCHAR, iodepth INTEGER, numjobs INTEGER,
             runtime_s DOUBLE, io_bytes BIGINT, total_ios BIGINT, mib_per_s DOUBLE, iops DOUBLE,
             lat_mean_ms DOUBLE, lat_p50_ms DOUBLE, lat_p95_ms DOUBLE, lat_p99_ms DOUBLE,
-            lat_p999_ms DOUBLE, lat_max_ms DOUBLE, source_file VARCHAR);
+            lat_p999_ms DOUBLE, lat_max_ms DOUBLE, completes_synchronously BOOLEAN, source_file VARCHAR);
         CREATE TABLE rdma_results (
             run_id VARCHAR, mode VARCHAR, test VARCHAR, tool VARCHAR, msg_bytes BIGINT,
             connections INTEGER, rdma_mtu INTEGER, gbit_per_s DOUBLE, msgs_per_s DOUBLE,

@@ -1,6 +1,6 @@
 # The benchmark suite. Runs unchanged against any mounted file system, from the control node.
 #   ansible-playbook playbooks/bench-fio.yml -e bench_label=cephfs -e bench_dir=/fsbench/cephfs/bench
-# Optional: -e bench_runtime=60 -e bench_file_gb=4 -e bench_jobs=8
+# Optional: -e bench_runtime=60 -e bench_file_gb=4 -e bench_jobs=8 -e bench_small_files=40000
 # Results: bench/results/<label>/fio/*.json and bench/results/<label>/summary.md
 - name: fio benchmark suite
   hosts: control
@@ -8,6 +8,8 @@
     bench_runtime: 30
     bench_file_gb: 4
     bench_jobs: 8
+    bench_small_files: 40000     # total across all jobs, so the small-file tests stay comparable
+    small_files_per_job: "{{ (bench_small_files | int) // (bench_jobs | int) }}"
     out: "{{ bench_results_dir }}/{{ bench_label }}/fio"
     common: >-
       --directory={{ bench_dir }}/data --ioengine=libaio --direct=1 --group_reporting
@@ -21,9 +23,10 @@
       - { name: 05-mixed-70r30w-4k,  args: "--name=data --rw=randrw --rwmixread=70 --bs=4k --iodepth=32 --numjobs={{ bench_jobs }} --size={{ bench_file_gb }}G --time_based --runtime={{ bench_runtime }}" }
       - { name: 06-rand-write-4k-qd1, args: "--name=data --rw=randwrite --bs=4k --iodepth=1 --numjobs=1 --size={{ bench_file_gb }}G --time_based --runtime={{ bench_runtime }}" }
       - { name: 07-rand-read-4k-qd1,  args: "--name=data --rw=randread --bs=4k --iodepth=1 --numjobs=1 --size={{ bench_file_gb }}G --time_based --runtime={{ bench_runtime }}" }
-      # Many small files: 8 jobs x 5000 files of 4 KiB. IOPS here means files per second.
-      - { name: 08-smallfile-create, args: "--directory={{ bench_dir }}/small --name=small --rw=write --bs=4k --filesize=4k --nrfiles=5000 --numjobs={{ bench_jobs }} --openfiles=1 --create_on_open=1 --fallocate=none --file_service_type=sequential", own_dir: true }
-      - { name: 09-smallfile-read,   args: "--directory={{ bench_dir }}/small --name=small --rw=read --bs=4k --filesize=4k --nrfiles=5000 --numjobs={{ bench_jobs }} --openfiles=1 --file_service_type=sequential", own_dir: true }
+      # Many small files: bench_small_files files of 4 KiB in total, split across the jobs.
+      # IOPS here means files per second. --alloc-size enlarges fio's own bookkeeping pool.
+      - { name: 08-smallfile-create, args: "--directory={{ bench_dir }}/small --name=small --rw=write --bs=4k --filesize=4k --nrfiles={{ small_files_per_job }} --alloc-size=1048576 --numjobs={{ bench_jobs }} --openfiles=1 --create_on_open=1 --fallocate=none --file_service_type=sequential", own_dir: true }
+      - { name: 09-smallfile-read,   args: "--directory={{ bench_dir }}/small --name=small --rw=read --bs=4k --filesize=4k --nrfiles={{ small_files_per_job }} --alloc-size=1048576 --numjobs={{ bench_jobs }} --openfiles=1 --file_service_type=sequential", own_dir: true }
   tasks:
     - name: Require a label and a target directory
       ansible.builtin.assert:
@@ -66,7 +69,7 @@
     - name: Time deleting the small files
       ansible.builtin.shell: |
         s=$(date +%s.%N); rm -rf {{ bench_dir }}/small; e=$(date +%s.%N)
-        echo "delete {{ bench_jobs * 5000 }} small files: $(echo "$e - $s" | bc) s"
+        echo "delete {{ (small_files_per_job | int) * (bench_jobs | int) }} small files: $(echo "$e - $s" | bc) s"
       register: del
 
     - name: Write the summary
