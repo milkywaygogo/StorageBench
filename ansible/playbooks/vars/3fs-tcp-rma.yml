@@ -1,0 +1,11 @@
+# 3FS over TCP with the storage server pulling/pushing file data itself, as it does with RDMA,
+# but through a reverse RPC on the same TCP connection. Needs the dev/tcp-rma branch:
+#   ansible-playbook playbooks/3fs-build.yml -e threefs_ref=dev/tcp-rma
+#   ansible-playbook playbooks/3fs-teardown.yml -e confirm=yes
+#   ansible-playbook playbooks/3fs-deploy.yml -e @playbooks/vars/3fs-tcp-rma.yml
+# Only force_use_tcp is set. The inline limits stay 0, so every read and write takes the emulated
+# remote read/write path (see docs/3fs-tcp.md).
+threefs_profile: tcp-rma
+threefs_transport: "TCP (force_use_tcp, emulated one-sided read/write via reverse RPC, TCP_NODELAY patch)"
+threefs_tuning:
+  - { name: RPC over TCP,          re: "force_use_tcp = false",           to: "force_use_tcp = true" }

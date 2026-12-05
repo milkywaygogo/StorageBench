@@ -1,0 +1,19 @@
+# vars/3fs-tcp-inline.yml plus a wider client. Needs the dev/tcp-inline build.
+#   bench/run_3fs_profile.sh tcp-inline-wide
+# With RDMA the client's CPU does not touch file data, so 3FS's defaults give the client very few
+# workers: 8 coroutines that carry FUSE reads and writes, 2 network threads and 2 processing
+# threads per RPC client, and 8 requests in flight per storage server. Over TCP the client
+# serializes, checksums and copies every byte itself, and the tcp-inline run showed only about
+# 8 writes in flight no matter how many fio jobs ran.
+threefs_profile: tcp-inline-wide
+threefs_transport: "TCP (force_use_tcp, data inline in RPC messages, TCP_NODELAY and serde patches), widened client"
+threefs_tuning:
+  - { name: RPC over TCP,            re: "force_use_tcp = false",                    to: "force_use_tcp = true" }
+  - { name: inline read data,        re: "max_inline_read_bytes = '0'",              to: "max_inline_read_bytes = '64MB'" }
+  - { name: inline write data,       re: "max_inline_write_bytes = '0'",             to: "max_inline_write_bytes = '64MB'" }
+  - { name: inline forward data,     re: "max_inline_forward_bytes = '0'",           to: "max_inline_forward_bytes = '64MB'" }
+  - { name: FUSE I/O coroutines,     re: "\\[io_worker_coros\\]\\nhi = 8\\nlo = 8",  to: "[io_worker_coros]\nhi = 64\nlo = 64" }
+  - { name: client network threads,  re: "num_io_threads = 2$",                      to: "num_io_threads = 16" }
+  - { name: client proc threads,     re: "num_proc_threads = 2$",                    to: "num_proc_threads = 16" }
+  - { name: requests in flight,      re: "max_concurrent_requests = 32$",            to: "max_concurrent_requests = 128" }   # 256 exceeds 3FS's update-channel limit (65535 / 384)
+  - { name: requests per server,     re: "max_concurrent_requests_per_server = 8$",  to: "max_concurrent_requests_per_server = 64" }

@@ -119,6 +119,14 @@ Control node to storage-1, 8-10 s per test, single run:
 Connection-manager pings pass between all 12 ordered pairs of the four nodes.
 Throughput scales with connection count, so for 3FS raise `max_connections`.
 
+## Soft-iWARP (`06_siw.sh`)
+
+Linux has a second software RDMA device, `siw`, which carries RDMA over kernel TCP. Measured on
+the same link (control node to storage-1) it is no faster than Soft-RoCE: 0.8 Gbit/s on one
+connection, 8.0 Gbit/s on eight, 479 us write latency. 3FS cannot use it without a rewrite of
+its connection setup, because iWARP needs the RDMA connection manager. Details in
+`../docs/3fs-tcp.md`.
+
 ## The existing `mlx5_0` device cannot be used
 
 This VM also shows a hardware RDMA device, `mlx5_0` (ConnectX-5 virtual function

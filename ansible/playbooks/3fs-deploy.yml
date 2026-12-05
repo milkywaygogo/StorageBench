@@ -400,7 +400,7 @@
       ansible.builtin.shell: |
         echo "===== 3FS commit and image"; podman images --format "{{ '{{.Repository}}:{{.Tag}} {{.Id}}' }}" --filter reference={{ threefs_image }}
         echo "===== profile"; echo "{{ threefs_profile }}: {{ threefs_tuning | map(attribute='to') | join('; ') }}"
-        echo "===== settings"; echo "transport: RDMA over Soft-RoCE device {{ threefs_rdma_device }}; replicas {{ threefs_replicas }}; chunk {{ threefs_chunk_size }}; stripe {{ threefs_stripe_size }}; targets per disk {{ threefs_targets_per_disk }}"
+        echo "===== settings"; echo "transport: {{ threefs_transport }}; replicas {{ threefs_replicas }}; chunk {{ threefs_chunk_size }}; stripe {{ threefs_stripe_size }}; targets per disk {{ threefs_targets_per_disk }}"
         for c in list-nodes list-chain-tables; do echo; echo "===== admin_cli $c"; 3fs-admin $c 2>&1; done
         echo; echo "===== chains: $(3fs-admin list-chains 2>/dev/null | awk 'NR>1 && NF>3' | wc -l), targets: $(3fs-admin list-targets 2>/dev/null | awk 'NR>1 && NF>3' | wc -l)"
         echo; echo "===== FoundationDB"; fdbcli --exec status --timeout 20 | grep -E "Storage engine|Redundancy|processes"

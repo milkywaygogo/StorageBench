@@ -1,0 +1,15 @@
+label: 3fs-tcp-inline-wide
+target: /fsbench/3fs/bench  (fuse.hf3fs hf3fs.fsbench /fsbench/3fs)
+date: 2026-12-05T09:09:18.595752
+client: cpusysj7v000000  kernel 7.0.0-1021-azure
+runtime per timed test: 30 s; jobs: 8; file size per job: 4 GiB
+fio common arguments: --directory=/fsbench/3fs/bench/data --ioengine=libaio --direct=1 --group_reporting --output-format=json
+01-seq-write-1M: --name=data --rw=write --bs=1M --iodepth=16 --numjobs=8 --size=4G --end_fsync=1
+02-seq-read-1M: --name=data --rw=read --bs=1M --iodepth=16 --numjobs=8 --size=4G --time_based --runtime=30
+03-rand-write-4k: --name=data --rw=randwrite --bs=4k --iodepth=32 --numjobs=8 --size=4G --time_based --runtime=30
+04-rand-read-4k: --name=data --rw=randread --bs=4k --iodepth=32 --numjobs=8 --size=4G --time_based --runtime=30
+05-mixed-70r30w-4k: --name=data --rw=randrw --rwmixread=70 --bs=4k --iodepth=32 --numjobs=8 --size=4G --time_based --runtime=30
+06-rand-write-4k-qd1: --name=data --rw=randwrite --bs=4k --iodepth=1 --numjobs=1 --size=4G --time_based --runtime=30
+07-rand-read-4k-qd1: --name=data --rw=randread --bs=4k --iodepth=1 --numjobs=1 --size=4G --time_based --runtime=30
+08-smallfile-create: --directory=/fsbench/3fs/bench/small --name=small --rw=write --bs=4k --filesize=4k --nrfiles=5000 --alloc-size=1048576 --numjobs=8 --openfiles=1 --create_on_open=1 --fallocate=none --file_service_type=sequential
+09-smallfile-read: --directory=/fsbench/3fs/bench/small --name=small --rw=read --bs=4k --filesize=4k --nrfiles=5000 --alloc-size=1048576 --numjobs=8 --openfiles=1 --file_service_type=sequential

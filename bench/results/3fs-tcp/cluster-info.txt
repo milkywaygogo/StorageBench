@@ -1,0 +1,30 @@
+===== 3FS commit and image
+localhost/3fs:latest 3025f53534673b3fa05a851c51a32cbd7af67fc83f06b0409f891801114b9c6b
+localhost/3fs:e23f2af 3025f53534673b3fa05a851c51a32cbd7af67fc83f06b0409f891801114b9c6b
+===== profile
+tcp: force_use_tcp = true; max_inline_read_bytes = '64MB'; max_inline_write_bytes = '64MB'; max_inline_forward_bytes = '64MB'
+===== settings
+transport: TCP (force_use_tcp, data inline in RPC messages); Soft-RoCE device present but unused for RPC; replicas 3; chunk 1048576; stripe 16; targets per disk 6
+
+===== admin_cli list-nodes
+Id     Type     Status               Hostname         Pid  Tags  LastHeartbeatTime    ConfigVersion  ReleaseVersion
+1      MGMTD    PRIMARY_MGMTD        cpusysj7v000000  1    []    N/A                  1(UPTODATE)    250228-dev-1-999999-e23f2af4
+100    META     HEARTBEAT_CONNECTED  cpusysj7v000000  1    []    2026-12-05 07:22:50  1(UPTODATE)    250228-dev-1-999999-e23f2af4
+10001  STORAGE  HEARTBEAT_CONNECTED  cpusysj7v000001  1    []    2026-12-05 07:22:53  1(UPTODATE)    250228-dev-1-999999-e23f2af4
+10002  STORAGE  HEARTBEAT_CONNECTED  cpusysj7v000003  1    []    2026-12-05 07:22:53  1(UPTODATE)    250228-dev-1-999999-e23f2af4
+10003  STORAGE  HEARTBEAT_CONNECTED  cpusysj7v000002  1    []    2026-12-05 07:22:53  1(UPTODATE)    250228-dev-1-999999-e23f2af4
+
+===== admin_cli list-chain-tables
+ChainTableId  ChainTableVersion  ChainCount  ReplicaCount  Desc
+1             1                  48          3             fsbench
+
+===== chains: 48, targets: 144
+
+===== FoundationDB
+  Redundancy mode        - single
+  Storage engine         - ssd-2
+  FoundationDB processes - 1
+
+===== mount
+hf3fs.fsbench /fsbench/3fs fuse.hf3fs rw,nosuid,nodev,relatime,user_id=0,group_id=0,default_permissions,allow_other,max_read=1048576 0 0
+hf3fs.fsbench    21T  412G   21T   2% /fsbench/3fs

@@ -101,6 +101,9 @@ run can be repeated. Shared settings are in `inventory/group_vars/all.yml`.
 | `playbooks/beegfs-teardown.yml -e confirm=yes` | Remove BeeGFS and wipe its disks |
 | `playbooks/3fs-build.yml` | Build 3FS in an Ubuntu 22.04 container and package the runtime image |
 | `playbooks/3fs-deploy.yml -e @playbooks/vars/3fs-tuned.yml` | 3FS over Soft-RoCE: FoundationDB, mgmtd, meta, 3 storage services, FUSE mount at `/fsbench/3fs` |
+| `playbooks/3fs-build.yml -e threefs_ref=dev/tcp-inline` | Build another 3FS branch. `--tags compile` compiles without replacing the image |
+| `playbooks/3fs-deploy.yml -e @playbooks/vars/3fs-tcp-inline-wide.yml` | 3FS over TCP. Profiles `3fs-tcp`, `3fs-tcp-inline`, `3fs-tcp-inline-wide`, `3fs-tcp-rma`; see `../docs/3fs-tcp.md` |
+| `playbooks/3fs-stages.yml -e bench_label=<name>` | Break down storage-service latency per fio test of a finished 3FS run |
 | `playbooks/3fs-teardown.yml -e confirm=yes` | Remove 3FS and FoundationDB and wipe their disks (images are kept) |
 | `playbooks/bench-fio.yml -e bench_label=<name> -e bench_dir=<dir>` | The 9-test fio suite, for any mount point |
 

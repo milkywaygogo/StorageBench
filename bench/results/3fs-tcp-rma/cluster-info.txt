@@ -1,0 +1,32 @@
+===== 3FS commit and image
+localhost/3fs:latest 16a927839a4c2e4deecc0fe156b083883a88507f232c94517972a4c1b4874d77
+localhost/3fs:946b09b 16a927839a4c2e4deecc0fe156b083883a88507f232c94517972a4c1b4874d77
+localhost/3fs:ec9ea38 76746897b665cd9771b930db7714602ae4d0d3702e23615fdfcdfc77bf4f181a
+localhost/3fs:e23f2af 3025f53534673b3fa05a851c51a32cbd7af67fc83f06b0409f891801114b9c6b
+===== profile
+tcp-rma: force_use_tcp = true
+===== settings
+transport: TCP (force_use_tcp, emulated one-sided read/write via reverse RPC, TCP_NODELAY patch); replicas 3; chunk 1048576; stripe 16; targets per disk 6
+
+===== admin_cli list-nodes
+Id     Type     Status               Hostname         Pid  Tags  LastHeartbeatTime    ConfigVersion  ReleaseVersion
+1      MGMTD    PRIMARY_MGMTD        cpusysj7v000000  1    []    N/A                  1(UPTODATE)    250228-dev-1-999999-946b09b6
+100    META     HEARTBEAT_CONNECTED  cpusysj7v000000  1    []    2026-12-05 09:46:45  1(UPTODATE)    250228-dev-1-999999-946b09b6
+10001  STORAGE  HEARTBEAT_CONNECTED  cpusysj7v000001  1    []    2026-12-05 09:46:50  1(UPTODATE)    250228-dev-1-999999-946b09b6
+10002  STORAGE  HEARTBEAT_CONNECTED  cpusysj7v000003  1    []    2026-12-05 09:46:50  1(UPTODATE)    250228-dev-1-999999-946b09b6
+10003  STORAGE  HEARTBEAT_CONNECTED  cpusysj7v000002  1    []    2026-12-05 09:46:50  1(UPTODATE)    250228-dev-1-999999-946b09b6
+
+===== admin_cli list-chain-tables
+ChainTableId  ChainTableVersion  ChainCount  ReplicaCount  Desc
+1             1                  48          3             fsbench
+
+===== chains: 48, targets: 144
+
+===== FoundationDB
+  Redundancy mode        - single
+  Storage engine         - ssd-2
+  FoundationDB processes - 1
+
+===== mount
+hf3fs.fsbench /fsbench/3fs fuse.hf3fs rw,nosuid,nodev,relatime,user_id=0,group_id=0,default_permissions,allow_other,max_read=1048576 0 0
+hf3fs.fsbench    21T  412G   21T   2% /fsbench/3fs

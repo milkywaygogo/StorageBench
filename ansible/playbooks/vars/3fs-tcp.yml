@@ -1,0 +1,21 @@
+# 3FS over plain TCP, using only switches that 3FS already has. Apply to a fresh deployment:
+#   ansible-playbook playbooks/3fs-teardown.yml -e confirm=yes      (if 3FS is deployed)
+#   ansible-playbook playbooks/3fs-deploy.yml -e @playbooks/vars/3fs-tcp.yml
+# Two mechanisms, both present in upstream 3FS but off by default:
+#   force_use_tcp        every RPC client connects with TCP instead of RDMA. An RDMA listener
+#                        also accepts TCP on the same port (it needs that to set up RDMA
+#                        connections), and all services are registered for both.
+#   max_inline_*_bytes   file data travels inside the RPC message instead of being fetched or
+#                        pushed by the storage server with one-sided RDMA read/write.
+# The inline limits must exceed the largest request: one chunk (1 MiB) for writes and forwards,
+# one read batch (max_batch_bytes, 4 MiB) for reads. A request over the limit would fall back to
+# RDMA and fail on a TCP connection.
+# Timeouts and connection counts are left at 3FS's defaults on purpose, to see whether TCP needs
+# the workarounds that Soft-RoCE needed (vars/3fs-tuned.yml).
+threefs_profile: tcp
+threefs_transport: "TCP (force_use_tcp, data inline in RPC messages), unpatched 3FS"
+threefs_tuning:
+  - { name: RPC over TCP,          re: "force_use_tcp = false",           to: "force_use_tcp = true" }
+  - { name: inline read data,      re: "max_inline_read_bytes = '0'",     to: "max_inline_read_bytes = '64MB'" }
+  - { name: inline write data,     re: "max_inline_write_bytes = '0'",    to: "max_inline_write_bytes = '64MB'" }
+  - { name: inline forward data,   re: "max_inline_forward_bytes = '0'",  to: "max_inline_forward_bytes = '64MB'" }

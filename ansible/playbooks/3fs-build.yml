@@ -2,7 +2,7 @@
 #   ansible-playbook playbooks/3fs-build.yml
 # Result: container images localhost/3fs-base:22.04 and localhost/3fs:<commit> (+ :latest) on the
 # control node, and binaries in 3FS/build/bin. The first run takes a long time: it downloads the
-# third-party submodules and compiles everything. Re-runs skip finished steps.
+# third-party submodules and compiles everything. Re-runs compile only what changed.
 # Containers use host networking: the host's DNS stub (systemd-resolved) is not reachable from
 # Podman's default container network.
 - name: Build 3FS
@@ -22,6 +22,14 @@
       register: patches
       changed_when: "'skipping' not in patches.stdout"
 
+    # -e threefs_ref=<branch|commit> builds another version of 3FS, e.g. one of the dev/tcp-* branches.
+    - name: Check out the requested 3FS version
+      ansible.builtin.command: git checkout {{ threefs_ref }}
+      args: { chdir: "{{ threefs_src }}" }
+      when: threefs_ref | length > 0
+      register: checkout
+      changed_when: "'Already on' not in checkout.stderr"
+
     - name: Read the source commit
       ansible.builtin.command: git rev-parse --short HEAD
       args: { chdir: "{{ threefs_src }}" }
@@ -36,8 +44,10 @@
 
     # The whole parent repository is mounted, not just 3FS: 3FS is a Git submodule, so its Git data
     # lives in the parent's .git directory, and the build runs `git` to stamp the version.
+    # --tags compile stops after compiling: no new image, so a running deployment is not disturbed.
     - name: Compile 3FS in the container
       become: true
+      tags: compile
       ansible.builtin.command: >-
         podman run --rm --network host -v {{ threefs_src | realpath | dirname }}:/repo:rw -w /repo/{{ threefs_src | realpath | basename }}
         localhost/3fs-base:22.04 bash -c
@@ -45,11 +55,12 @@
         -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
         -DSHUFFLE_METHOD={{ threefs_shuffle_method }} &&
         cmake --build build -j {{ threefs_build_jobs }}"
-      args:
-        creates: "{{ threefs_src }}/build/bin/storage_main"
+      register: compile
+      changed_when: "'Linking' in compile.stdout or 'Building' in compile.stdout"
 
     - name: Give the build tree back to the normal user
       become: true
+      tags: compile
       ansible.builtin.file:
         path: "{{ threefs_src }}/build"
         owner: "{{ ansible_facts.user_id }}"

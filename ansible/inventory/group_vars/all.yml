@@ -36,6 +36,7 @@ beegfs_storage_workers: 12         # storage server: worker threads
 
 # ---- 3FS ----
 threefs_src: "{{ playbook_dir }}/../../3FS"       # the Git submodule
+threefs_ref: ""                                   # branch or commit to build; empty = whatever is checked out
 threefs_stage: /var/tmp/3fs-image-stage           # staging area for the runtime image
 threefs_image: localhost/3fs
 threefs_build_jobs: 96
@@ -53,3 +54,4 @@ threefs_targets_per_disk: 6
 # Empty = 3FS's own defaults. See playbooks/vars/3fs-tuned.yml.
 threefs_profile: default          # names the results folder: 3fs (default) or 3fs-<profile>
 threefs_tuning: []
+threefs_transport: "RDMA over Soft-RoCE device {{ threefs_rdma_device }}"   # recorded in cluster-info.txt

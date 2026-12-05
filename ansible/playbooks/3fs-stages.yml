@@ -1,0 +1,34 @@
+# Where does time go inside the 3FS storage service during each fio test of a finished run?
+#   ansible-playbook playbooks/3fs-stages.yml -e bench_label=3fs-tcp
+# The storage service logs its internal latency metrics once a second (metrics reporter type
+# "log"). This collects those lines from every storage node and averages them over the time
+# window of each fio test. Output: bench/results/<label>/storage-stages.md
+# Run it before the next teardown: teardown deletes the logs.
+- name: Collect storage latency metrics
+  hosts: storage
+  become: true
+  tasks:
+    - name: Extract the latency lines
+      ansible.builtin.shell: >-
+        grep -h "storage\.[a-z_]*\.succ_latency: count" /var/log/3fs/storage_main.log*
+        | grep -v check_disk | sed 's/^\[\([^ ]*\) .*INFO\] /\1 /' > /tmp/3fs-stages.txt; wc -l < /tmp/3fs-stages.txt
+      register: lines
+      changed_when: false
+
+    - name: Fetch them
+      ansible.builtin.fetch:
+        src: /tmp/3fs-stages.txt
+        dest: "{{ bench_results_dir }}/../logs/stages/{{ bench_label }}/{{ inventory_hostname }}.txt"
+        flat: true
+
+- name: Summarise per fio test
+  hosts: control
+  tasks:
+    - name: Average each stage over each test's time window
+      ansible.builtin.command: >-
+        python3 {{ bench_results_dir }}/../stage_latency.py {{ bench_results_dir }}/{{ bench_label }}
+        {{ bench_results_dir }}/../logs/stages/{{ bench_label }}
+      register: out
+      changed_when: true
+
+    - ansible.builtin.debug: { msg: "{{ out.stdout_lines }}" }

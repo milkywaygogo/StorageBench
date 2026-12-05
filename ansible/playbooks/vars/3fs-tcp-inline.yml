@@ -1,0 +1,13 @@
+# 3FS over TCP with file data inline in the RPC messages, on a patched 3FS.
+# Same switches as vars/3fs-tcp.yml; the difference is the binary. Build it first:
+#   ansible-playbook playbooks/3fs-build.yml -e threefs_ref=dev/tcp-inline
+#   ansible-playbook playbooks/3fs-teardown.yml -e confirm=yes
+#   ansible-playbook playbooks/3fs-deploy.yml -e @playbooks/vars/3fs-tcp-inline.yml
+# dev/tcp-inline adds TCP_NODELAY to 3FS's TCP sockets (see docs/3fs-tcp.md).
+threefs_profile: tcp-inline
+threefs_transport: "TCP (force_use_tcp, data inline in RPC messages, TCP_NODELAY patch)"
+threefs_tuning:
+  - { name: RPC over TCP,          re: "force_use_tcp = false",           to: "force_use_tcp = true" }
+  - { name: inline read data,      re: "max_inline_read_bytes = '0'",     to: "max_inline_read_bytes = '64MB'" }
+  - { name: inline write data,     re: "max_inline_write_bytes = '0'",    to: "max_inline_write_bytes = '64MB'" }
+  - { name: inline forward data,   re: "max_inline_forward_bytes = '0'",  to: "max_inline_forward_bytes = '64MB'" }

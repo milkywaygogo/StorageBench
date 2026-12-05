@@ -146,6 +146,21 @@ Use the tuned profile. With 3FS's default settings (one connection per peer, 1 s
 timeouts) writes fail under load on Soft-RoCE; the `3fs` and `3fs-jobs64` result folders
 record that failure and are marked invalid (`NOTE.md`, and `valid = false` in the database).
 
+### 6b. 3FS over TCP
+
+3FS can run on plain TCP. One script does a whole cycle for a profile (optional build, teardown,
+deploy, the fio suite with 8 and 64 jobs, and a breakdown of storage-service latency):
+
+```bash
+bench/run_3fs_profile.sh tcp                           # unpatched 3FS, configuration only
+bench/run_3fs_profile.sh tcp-inline dev/tcp-inline     # builds the branch first
+bench/run_3fs_profile.sh tcp-inline-wide               # same build, wider client (fastest)
+bench/run_3fs_profile.sh tcp-rma dev/tcp-rma           # alternative data path
+```
+
+The branches live in the `3FS` submodule. What each one changes, and what was learned, is in
+[`../docs/3fs-tcp.md`](../docs/3fs-tcp.md).
+
 ### 7. Rebuild the database
 
 ```bash
@@ -282,11 +297,30 @@ How to read this:
 - These measure 3FS on an emulated RDMA network that carries about 1 Gbit/s per connection
   between these nodes. They are not representative of 3FS on real RDMA hardware.
 
+### 3FS over TCP
+
+64 fio jobs. Full table, method and caveats: [`../docs/3fs-tcp.md`](../docs/3fs-tcp.md).
+
+| Test | Soft-RoCE tuned | TCP, unpatched | TCP inline | TCP remote-transfer | TCP inline, wide client |
+|---|---:|---:|---:|---:|---:|
+| Sequential write, 1 MiB (MiB/s) | 212 | 169 | 463 | 436 | 998 |
+| Sequential read, 1 MiB (MiB/s) | 1,070 | 1,889 | 3,273 | 2,454 | 3,236 |
+| Random write, 4 KiB (IOPS) | 477 | 612 | 648 | 516 | 2,720 |
+| Random read, 4 KiB (IOPS) | 10,983 | 16,726 | 19,117 | 10,414 | 31,829 |
+| Random write, one at a time (IOPS) | 50 | 58 | 66 | 55 | 66 |
+| Random read, one at a time (IOPS) | 396 | 603 | 720 | 420 | 658 |
+
+- The earlier guess above, that the FUSE client's limits cap 3FS, is confirmed for TCP: widening
+  the client is what took sequential write from 463 to 998 MiB/s. It was not retried on Soft-RoCE.
+- A single write still takes about 15 ms on any transport. The storage service's own metrics put
+  about 3.2 ms per replica in the chunk engine, and the three replicas run in sequence.
+
 ## What is and is not in the database
 
 - In: the raw-disk baseline (3 nodes), four CephFS runs and four BeeGFS runs (default and
-  tuned, 8 and 64 jobs each), four 3FS runs (two valid tuned runs, two failed default runs
-  flagged `valid = false`), and the saved Soft-RoCE runs.
+  tuned, 8 and 64 jobs each), four 3FS runs on Soft-RoCE (two valid tuned runs, two failed default runs
+  flagged `valid = false`), eight 3FS runs over TCP (four profiles, 8 and 64 jobs each), and the
+  saved Soft-RoCE and Soft-iWARP link runs.
 - Not in: the cross-node jumbo-frame experiments (MTU 3900). Those were run by hand and
   only recorded in `../softroce/README.md`.
 
