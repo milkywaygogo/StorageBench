@@ -46,8 +46,12 @@ def fio_rows():
         run_id = "/".join(parts)
         system = parts[0]
         node = parts[1] if len(parts) > 1 else "control-1"
-        data = load_json(path)
-        job = data["jobs"][0]
+        try:
+            data = load_json(path)
+            job = data["jobs"][0]
+        except (ValueError, KeyError, IndexError):   # fio died before writing JSON
+            print(f"skipped (no fio JSON): {path.relative_to(HERE.parent)}", file=sys.stderr)
+            continue
         opts = {**data.get("global options", {}), **job.get("job options", {})}
         test = path.stem
         scope = None
@@ -61,6 +65,8 @@ def fio_rows():
             started_at_epoch=data.get("timestamp"), fio_version=data.get("fio version"),
             target=opts.get("directory") or opts.get("filename"),
             params=params.read_text() if params.exists() else None,
+            # A NOTE.md in the run folder marks a run that failed and must not be compared.
+            valid=not (path.parent.parent / "NOTE.md").exists() and not (path.parent / "NOTE.md").exists(),
         ))
         runs[run_id]["started_at_epoch"] = min(runs[run_id]["started_at_epoch"], data.get("timestamp"))
         for op in ("read", "write"):
@@ -82,7 +88,7 @@ def fio_rows():
                 lat_p95_ms=None if sync else ms(pct(lat, "95.000000")),
                 lat_p99_ms=None if sync else ms(pct(lat, "99.000000")),
                 lat_p999_ms=None if sync else ms(pct(lat, "99.900000")),
-                lat_max_ms=ms(total.get("max")), completes_synchronously=sync,
+                lat_max_ms=ms(total.get("max")), completes_synchronously=sync, fio_error=job.get("error", 0),
                 source_file=str(path.relative_to(HERE.parent)),
             ))
     return list(runs.values()), rows
@@ -98,7 +104,7 @@ def rdma_rows():
         runs.append(dict(run_id=run_id, kind="rdma", system="softroce", node="control-1",
                          started_at_epoch=None, fio_version=None,
                          target="loopback" if mode == "loopback" else "control-1 -> storage-1",
-                         params=f"timestamp {stamp}, mode {mode}"))
+                         params=f"timestamp {stamp}, mode {mode}", valid=True))
         for path in sorted(d.glob("*.txt")):
             text = path.read_text()
             base = dict(run_id=run_id, mode=mode, test=path.stem, tool=None, msg_bytes=None,
@@ -140,13 +146,14 @@ def main():
     con.execute("""
         CREATE TABLE runs (
             run_id VARCHAR PRIMARY KEY, kind VARCHAR, system VARCHAR, node VARCHAR,
-            started_at_epoch BIGINT, fio_version VARCHAR, target VARCHAR, params VARCHAR);
+            started_at_epoch BIGINT, fio_version VARCHAR, target VARCHAR, params VARCHAR, valid BOOLEAN);
         CREATE TABLE fio_results (
             run_id VARCHAR, system VARCHAR, node VARCHAR, scope VARCHAR, test VARCHAR, op VARCHAR,
             rw VARCHAR, block_size VARCHAR, iodepth INTEGER, numjobs INTEGER,
             runtime_s DOUBLE, io_bytes BIGINT, total_ios BIGINT, mib_per_s DOUBLE, iops DOUBLE,
             lat_mean_ms DOUBLE, lat_p50_ms DOUBLE, lat_p95_ms DOUBLE, lat_p99_ms DOUBLE,
-            lat_p999_ms DOUBLE, lat_max_ms DOUBLE, completes_synchronously BOOLEAN, source_file VARCHAR);
+            lat_p999_ms DOUBLE, lat_max_ms DOUBLE, completes_synchronously BOOLEAN, fio_error INTEGER,
+            source_file VARCHAR);
         CREATE TABLE rdma_results (
             run_id VARCHAR, mode VARCHAR, test VARCHAR, tool VARCHAR, msg_bytes BIGINT,
             connections INTEGER, rdma_mtu INTEGER, gbit_per_s DOUBLE, msgs_per_s DOUBLE,
@@ -154,7 +161,8 @@ def main():
         CREATE VIEW fio_summary AS
             SELECT system, node, scope, test, op, round(mib_per_s) AS mib_per_s, round(iops) AS iops,
                    round(lat_mean_ms, 2) AS lat_mean_ms, round(lat_p99_ms, 2) AS lat_p99_ms
-            FROM fio_results ORDER BY system, node, scope, test, op;
+            FROM fio_results WHERE run_id IN (SELECT run_id FROM runs WHERE valid)
+            ORDER BY system, node, scope, test, op;
         COMMENT ON TABLE runs IS 'One row per result directory';
         COMMENT ON TABLE fio_results IS 'One row per fio test and direction (read/write)';
         COMMENT ON TABLE rdma_results IS 'Soft-RoCE perftest and iperf3 results';

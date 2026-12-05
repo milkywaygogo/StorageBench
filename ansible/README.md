@@ -99,6 +99,9 @@ run can be repeated. Shared settings are in `inventory/group_vars/all.yml`.
 | `playbooks/ceph-teardown.yml -e confirm=yes` | Remove Ceph and wipe its disks |
 | `playbooks/beegfs-deploy.yml` | BeeGFS 8.4 over TCP: 24 storage targets, no mirroring, mounted at `/fsbench/beegfs`. Needs Secure Boot off on the client. Add `-e @playbooks/vars/beegfs-tuned.yml` for the tuned profile |
 | `playbooks/beegfs-teardown.yml -e confirm=yes` | Remove BeeGFS and wipe its disks |
+| `playbooks/3fs-build.yml` | Build 3FS in an Ubuntu 22.04 container and package the runtime image |
+| `playbooks/3fs-deploy.yml -e @playbooks/vars/3fs-tuned.yml` | 3FS over Soft-RoCE: FoundationDB, mgmtd, meta, 3 storage services, FUSE mount at `/fsbench/3fs` |
+| `playbooks/3fs-teardown.yml -e confirm=yes` | Remove 3FS and FoundationDB and wipe their disks (images are kept) |
 | `playbooks/bench-fio.yml -e bench_label=<name> -e bench_dir=<dir>` | The 9-test fio suite, for any mount point |
 
 Full CephFS run:

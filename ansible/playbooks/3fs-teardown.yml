@@ -1,0 +1,102 @@
+# Remove 3FS completely and wipe its data disks, so another system can use them.
+# DESTROYS all data in 3FS and its FoundationDB database:
+#   ansible-playbook playbooks/3fs-teardown.yml -e confirm=yes
+# The container images are kept (rebuilding takes a long time). Add -e remove_images=yes to drop them.
+- name: Stop 3FS services
+  hosts: all
+  become: true
+  tasks:
+    - name: Require confirmation
+      ansible.builtin.assert:
+        that: confirm | default('') == 'yes'
+        fail_msg: "This deletes 3FS and all data in it. Re-run with -e confirm=yes"
+
+    - name: Stop and disable services (client first, management last)
+      ansible.builtin.systemd: { name: "3fs-{{ item }}", state: stopped, enabled: false }
+      loop: [fuse, storage, meta, mgmtd]
+      failed_when: false
+
+    - name: Make sure the FUSE mount is gone
+      ansible.builtin.command: umount -l {{ threefs_mount }}
+      failed_when: false
+      changed_when: false
+
+    - name: Remove leftover containers
+      ansible.builtin.shell: podman rm -f 3fs-fuse 3fs-storage 3fs-meta 3fs-mgmtd 2>/dev/null || true
+      changed_when: false
+
+    - name: Remove service units, helpers, configuration and logs
+      ansible.builtin.file: { path: "{{ item }}", state: absent }
+      loop:
+        - /etc/systemd/system/3fs-fuse.service
+        - /etc/systemd/system/3fs-storage.service
+        - /etc/systemd/system/3fs-meta.service
+        - /etc/systemd/system/3fs-mgmtd.service
+        - /usr/local/bin/3fs-run
+        - /usr/local/bin/3fs-admin
+        - /opt/3fs
+        - /var/log/3fs
+        - /etc/sysctl.d/90-3fs.conf
+
+    - name: Reload systemd
+      ansible.builtin.shell: systemctl daemon-reload && systemctl reset-failed '3fs-*' || true
+      changed_when: false
+
+    - name: Remove the container images (only when asked)
+      when: remove_images | default('') == 'yes'
+      ansible.builtin.shell: podman rmi -f {{ threefs_image }}:latest localhost/3fs-base:22.04 2>/dev/null || true
+
+- name: Wipe the storage disks
+  hosts: storage
+  become: true
+  tasks:
+    - name: Find the disks mounted under /storage
+      ansible.builtin.shell: findmnt -rn -o SOURCE,TARGET | awk '$2 ~ "^/storage/data[0-9]+$"'
+      register: mounted
+      changed_when: false
+
+    - name: Unmount and remove from fstab
+      ansible.posix.mount: { path: "{{ item.split()[1] }}", state: absent }
+      loop: "{{ mounted.stdout_lines }}"
+
+    - name: Wipe exactly those disks
+      ansible.builtin.command: wipefs -a {{ item.split()[0] }}
+      loop: "{{ mounted.stdout_lines }}"
+
+    - name: Remove the mount parent and the marker
+      ansible.builtin.file: { path: "{{ item }}", state: absent }
+      loop: [/storage, /etc/3fs-disks]
+
+- name: Remove FoundationDB from the control node
+  hosts: control
+  become: true
+  tasks:
+    - name: Purge FoundationDB packages
+      ansible.builtin.apt: { name: [foundationdb-server, foundationdb-clients], state: absent, purge: true }
+
+    - name: Find the FoundationDB disk
+      ansible.builtin.command: findmnt -rn -o SOURCE /var/lib/foundationdb
+      register: fdb_disk
+      changed_when: false
+      failed_when: false
+
+    - name: Unmount it and remove it from fstab
+      ansible.posix.mount: { path: /var/lib/foundationdb, state: absent }
+
+    - name: Wipe it
+      when: fdb_disk.stdout | length > 0
+      ansible.builtin.command: wipefs -a {{ fdb_disk.stdout }}
+
+    - name: Remove leftovers
+      ansible.builtin.file: { path: "{{ item }}", state: absent }
+      loop: [/etc/3fs-fdb-disk, /etc/foundationdb, /var/lib/foundationdb, /var/log/foundationdb]
+
+- name: Verify the data disks are empty again
+  hosts: storage
+  become: true
+  tasks:
+    - ansible.builtin.import_tasks: tasks/find-data-disks.yml
+    - name: Every data disk must be empty
+      ansible.builtin.assert:
+        that: empty_data_disks | length == data_disks_expected
+        fail_msg: "Not empty after teardown: {{ data_disks | difference(empty_data_disks) }}"

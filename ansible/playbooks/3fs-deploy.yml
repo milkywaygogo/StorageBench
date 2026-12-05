@@ -1,0 +1,418 @@
+# Deploy 3FS on Soft-RoCE and mount it on the control node.
+#   ansible-playbook playbooks/fs-common.yml      (once)
+#   ansible-playbook playbooks/3fs-build.yml      (builds the container image)
+#   ansible-playbook playbooks/3fs-deploy.yml
+# Layout: FoundationDB, mgmtd, meta and the FUSE client on the control node; a storage service
+# with one XFS file system per data disk on every storage node. Every 3FS process runs in the
+# localhost/3fs container (Ubuntu 22.04) with host networking. Remove with 3fs-teardown.yml.
+- name: Distribute the 3FS image
+  hosts: control
+  become: true
+  tags: image
+  tasks:
+    - name: Read the local image id
+      ansible.builtin.command: podman image inspect --format {{ '{{.Id}}' }} {{ threefs_image }}:latest
+      register: image_id
+      changed_when: false
+
+    - name: Copy the image to the storage nodes (skipped where it is already present)
+      become: false
+      ansible.builtin.shell: |
+        if ssh {{ hostvars[item].ansible_host }} "sudo podman image inspect --format {{ '{{.Id}}' }} {{ threefs_image }}:latest 2>/dev/null" | grep -q {{ image_id.stdout }}; then
+          echo present
+        else
+          sudo podman save {{ threefs_image }}:latest | ssh {{ hostvars[item].ansible_host }} "sudo podman load" >/dev/null && echo loaded
+        fi
+      loop: "{{ groups['storage'] }}"
+      register: push
+      changed_when: "'loaded' in push.stdout"
+
+- name: FoundationDB on the control node
+  hosts: control
+  become: true
+  tags: fdb
+  vars:
+    marker: /etc/3fs-fdb-disk
+    base: "https://github.com/apple/foundationdb/releases/download/{{ threefs_fdb_version }}"
+  tasks:
+    - ansible.builtin.import_tasks: tasks/find-data-disks.yml
+
+    - name: Was the FoundationDB disk already prepared?
+      ansible.builtin.stat: { path: "{{ marker }}" }
+      register: prepared
+
+    - name: Put FoundationDB's data on one local NVMe disk (first deploy only)
+      when: not prepared.stat.exists
+      block:
+        - name: Need at least one empty data disk on the control node
+          ansible.builtin.assert: { that: empty_data_disks | length >= 1 }
+
+        - name: Format it
+          community.general.filesystem: { fstype: xfs, dev: "{{ (empty_data_disks | sort)[0] }}" }
+
+        - name: Read its UUID
+          ansible.builtin.command: blkid -s UUID -o value {{ (empty_data_disks | sort)[0] }}
+          register: fdb_uuid
+          changed_when: false
+
+        - name: Mount it where FoundationDB keeps its data
+          ansible.posix.mount:
+            path: /var/lib/foundationdb
+            src: "UUID={{ fdb_uuid.stdout }}"
+            fstype: xfs
+            opts: noatime,nofail
+            state: mounted
+
+        - name: Remember the disk
+          ansible.builtin.copy: { dest: "{{ marker }}", content: "{{ (empty_data_disks | sort)[0] }}\n", mode: "0644" }
+
+    - name: Install FoundationDB client and server
+      ansible.builtin.apt:
+        deb: "{{ base }}/foundationdb-{{ item }}_{{ threefs_fdb_version }}-1_amd64.deb"
+      loop: [clients, server]
+
+    # The package creates the database with the in-memory engine, which cannot be switched in place.
+    # While 3FS has not been initialised the database is empty, so recreate it with the SSD engine.
+    - name: Recreate the empty database with the SSD storage engine
+      ansible.builtin.shell: |
+        set -e
+        fdbcli --exec "status" --timeout 30 | grep -q "Storage engine *- ssd" && exit 0
+        test ! -e /opt/3fs/etc/.cluster-initialised
+        systemctl stop foundationdb
+        rm -rf /var/lib/foundationdb/data/*
+        systemctl start foundationdb
+        sleep 5
+        fdbcli --exec "configure new single ssd" --timeout 60
+      register: fdb_cfg
+      changed_when: "'Database created' in fdb_cfg.stdout"
+
+    - name: Wait until the database is available
+      ansible.builtin.command: fdbcli --exec "status minimal" --timeout 30
+      register: fdb_status
+      changed_when: false
+      until: "'The database is available' in fdb_status.stdout"
+      retries: 20
+      delay: 5
+
+- name: Configuration on every node
+  hosts: all
+  become: true
+  tags: config
+  vars:
+    mgmtd_addr: "RDMA://{{ hostvars[groups['control'][0]].ansible_facts.default_ipv4.address }}:{{ threefs_mgmtd_port }}"
+    storage_paths: "{{ range(1, data_disks_expected + 1) | map('regex_replace', '^(.*)$', '\"/storage/data\\1/3fs\"') | join(',') }}"
+    node_id: >-
+      {{ 1 if inventory_hostname in groups['control'] else 10000 + (inventory_hostname | regex_search('[0-9]+$') | int) }}
+  tasks:
+    - name: Create directories
+      ansible.builtin.file: { path: "{{ item }}", state: directory, mode: "0755" }
+      loop: [/opt/3fs/etc, /opt/3fs/work, /var/log/3fs]
+
+    - name: Extract the default config files from the image (first deploy only)
+      ansible.builtin.shell: podman run --rm {{ threefs_image }}:latest tar -C /opt/3fs/etc -cf - . | tar -C /opt/3fs/etc -xf -
+      args: { creates: /opt/3fs/etc/admin_cli.toml }
+
+    - name: Install helper commands
+      ansible.builtin.copy:
+        dest: "/usr/local/bin/{{ item.name }}"
+        mode: "0755"
+        content: "{{ item.content }}"
+      loop:
+        - name: 3fs-run
+          content: |
+            #!/bin/sh
+            # Run a command inside the 3FS container, e.g.: 3fs-run ibv_devinfo
+            exec podman run --rm -i --network host --privileged -v /opt/3fs/etc:/opt/3fs/etc \
+              -v /opt/3fs/work:/opt/3fs/work -v /var/log/3fs:/var/log/3fs -w /opt/3fs/work {{ threefs_image }}:latest "$@"
+        - name: 3fs-admin
+          content: |
+            #!/bin/sh
+            # Run one admin_cli command against this cluster, e.g.: 3fs-admin list-nodes
+            T=""; [ -s /opt/3fs/etc/token.txt ] && T="--config.user_info.token $(cat /opt/3fs/etc/token.txt)"
+            exec 3fs-run /opt/3fs/bin/admin_cli -cfg /opt/3fs/etc/admin_cli.toml $T "$@"
+      loop_control: { label: "{{ item.name }}" }
+
+    - name: Find the config files
+      ansible.builtin.find: { paths: /opt/3fs/etc, patterns: "*.toml" }
+      register: tomls
+
+    - name: Fill in cluster id, database file, management address, RDMA device and metrics target
+      ansible.builtin.replace:
+        path: "{{ item.0.path }}"
+        regexp: "{{ item.1.re }}"
+        replace: "{{ item.1.to }}"
+      loop: "{{ tomls.files | product(edits + threefs_tuning) | list }}"
+      loop_control: { label: "{{ item.0.path | basename }}: {{ item.1.name }}" }
+      vars:
+        edits:
+          - { name: cluster id,   re: "^cluster_id = ''",                   to: "cluster_id = '{{ threefs_cluster_id }}'" }
+          - { name: fdb file,     re: "clusterFile = ''",                   to: "clusterFile = '/opt/3fs/etc/fdb.cluster'" }
+          - { name: mgmtd addr,   re: 'mgmtd_server_addresses = \[\]',      to: 'mgmtd_server_addresses = ["{{ mgmtd_addr }}"]' }
+          - { name: rdma device,  re: 'device_filter = \[\]',               to: 'device_filter = ["{{ threefs_rdma_device }}"]' }
+          - { name: metrics->log, re: "type = 'monitor_collector'",         to: "type = 'log'" }   # no ClickHouse in this setup
+          - { name: targets,      re: 'target_paths = \[\]',                to: 'target_paths = [{{ storage_paths }}]' }
+          - { name: mountpoint,   re: "^mountpoint = ''",                   to: "mountpoint = '{{ threefs_mount }}'" }
+          - { name: token file,   re: "^token_file = ''",                   to: "token_file = '/opt/3fs/etc/token.txt'" }
+
+    - name: Set node ids (mgmtd 1, meta 100, storage 10000 + node number)
+      ansible.builtin.lineinfile:
+        path: "/opt/3fs/etc/{{ item.file }}"
+        regexp: '^node_id = '
+        line: "node_id = {{ item.id }}"
+      loop:
+        - { file: mgmtd_main_app.toml,   id: 1 }
+        - { file: meta_main_app.toml,    id: 100 }
+        - { file: storage_main_app.toml, id: "{{ node_id }}" }
+
+- name: Database file for 3FS
+  hosts: control
+  become: true
+  tags: config
+  tasks:
+    - name: Copy the FoundationDB cluster file
+      ansible.builtin.copy: { src: /etc/foundationdb/fdb.cluster, dest: /opt/3fs/etc/fdb.cluster, remote_src: true, mode: "0644" }
+
+- name: Management service
+  hosts: control
+  become: true
+  tags: mgmtd
+  tasks:
+    - name: Initialise the cluster in FoundationDB (once)
+      ansible.builtin.shell: >-
+        3fs-admin "init-cluster --mgmtd /opt/3fs/etc/mgmtd_main.toml 1 {{ threefs_chunk_size }} {{ threefs_stripe_size }}"
+        && touch /opt/3fs/etc/.cluster-initialised
+      args: { creates: /opt/3fs/etc/.cluster-initialised }
+
+    - name: Install the mgmtd service
+      ansible.builtin.template: { src: ../templates/3fs-service.j2, dest: /etc/systemd/system/3fs-mgmtd.service, mode: "0644" }
+      vars:
+        svc: mgmtd
+        command: /opt/3fs/bin/mgmtd_main --launcher_cfg /opt/3fs/etc/mgmtd_main_launcher.toml --app-cfg /opt/3fs/etc/mgmtd_main_app.toml
+
+    - name: Start mgmtd
+      ansible.builtin.systemd: { name: 3fs-mgmtd, enabled: true, state: started, daemon_reload: true }
+
+    - name: Wait until mgmtd answers
+      ansible.builtin.command: 3fs-admin list-nodes
+      register: nodes
+      changed_when: false
+      until: "'MGMTD' in nodes.stdout"
+      retries: 20
+      delay: 6
+
+- name: Metadata service
+  hosts: control
+  become: true
+  tags: meta
+  tasks:
+    # Service configs are managed by mgmtd: upload them before the services start.
+    - name: Upload the meta and storage configs to mgmtd
+      ansible.builtin.command: 3fs-admin "set-config --type {{ item.type }} --file /opt/3fs/etc/{{ item.file }}"
+      loop:
+        - { type: META,    file: meta_main.toml }
+        - { type: STORAGE, file: storage_main.toml }
+      changed_when: false
+
+    - name: Install the meta service
+      ansible.builtin.template: { src: ../templates/3fs-service.j2, dest: /etc/systemd/system/3fs-meta.service, mode: "0644" }
+      vars:
+        svc: meta
+        command: /opt/3fs/bin/meta_main --launcher_cfg /opt/3fs/etc/meta_main_launcher.toml --app-cfg /opt/3fs/etc/meta_main_app.toml
+
+    - name: Start meta
+      ansible.builtin.systemd: { name: 3fs-meta, enabled: true, state: started, daemon_reload: true }
+
+- name: Storage services
+  hosts: storage
+  become: true
+  tags: storage
+  vars:
+    marker: /etc/3fs-disks
+  tasks:
+    - ansible.builtin.import_tasks: tasks/find-data-disks.yml
+
+    - name: Were the disks already prepared by this playbook?
+      ansible.builtin.stat: { path: "{{ marker }}" }
+      register: prepared
+
+    - name: Require the expected number of data disks, all empty on first deploy
+      ansible.builtin.assert:
+        that:
+          - data_disks | length == data_disks_expected
+          - prepared.stat.exists or (empty_data_disks | length == data_disks_expected)
+        fail_msg: "Expected {{ data_disks_expected }} empty data disks; found {{ data_disks }}, empty: {{ empty_data_disks }}"
+
+    - name: Prepare the data disks (first deploy only)
+      when: not prepared.stat.exists
+      block:
+        - name: Format each data disk as XFS with 4 KiB sectors
+          community.general.filesystem: { fstype: xfs, dev: "{{ item }}", opts: "-s size=4096" }
+          loop: "{{ data_disks | sort }}"
+
+        - name: Read the file system UUIDs
+          ansible.builtin.command: blkid -s UUID -o value {{ item }}
+          loop: "{{ data_disks | sort }}"
+          register: uuids
+          changed_when: false
+
+        - name: Mount them at /storage/data1..N
+          ansible.posix.mount:
+            path: "/storage/data{{ idx + 1 }}"
+            src: "UUID={{ item.stdout }}"
+            fstype: xfs
+            opts: noatime,nodiratime,nofail
+            state: mounted
+          loop: "{{ uuids.results }}"
+          loop_control: { index_var: idx, label: "{{ item.item }} -> /storage/data{{ idx + 1 }}" }
+
+        - name: Create the 3FS directory on each disk
+          ansible.builtin.file: { path: "/storage/data{{ item }}/3fs", state: directory, mode: "0755" }
+          loop: "{{ range(1, data_disks_expected + 1) | list }}"
+
+        - name: Remember that the disks are prepared
+          ansible.builtin.copy: { dest: "{{ marker }}", content: "{{ data_disks | sort | join('\n') }}\n", mode: "0644" }
+
+    - name: Allow enough asynchronous I/O requests
+      ansible.posix.sysctl: { name: fs.aio-max-nr, value: "67108864", sysctl_file: /etc/sysctl.d/90-3fs.conf }
+
+    - name: Install the storage service
+      ansible.builtin.template: { src: ../templates/3fs-service.j2, dest: /etc/systemd/system/3fs-storage.service, mode: "0644" }
+      vars:
+        svc: storage
+        volumes: ["/storage:/storage"]
+        command: /opt/3fs/bin/storage_main --launcher_cfg /opt/3fs/etc/storage_main_launcher.toml --app-cfg /opt/3fs/etc/storage_main_app.toml
+
+    - name: Start storage
+      ansible.builtin.systemd: { name: 3fs-storage, enabled: true, state: started, daemon_reload: true }
+
+- name: Users, storage targets and chain table
+  hosts: control
+  become: true
+  tags: chains
+  vars:
+    n_storage: "{{ groups['storage'] | length }}"
+    first_id: 10001
+    last_id: "{{ 10000 + groups['storage'] | length }}"
+    work: /opt/3fs/work
+    dp: /opt/3fs/deploy/data_placement
+  tasks:
+    - name: Wait until meta and all storage nodes have joined
+      ansible.builtin.shell: 3fs-admin list-nodes | awk '$2=="STORAGE" && $3 ~ /CONNECTED/ {s++} $2=="META" && $3 ~ /CONNECTED/ {m++} END {print s+0, m+0}'
+      register: joined
+      changed_when: false
+      until: joined.stdout == n_storage ~ ' 1'
+      retries: 40
+      delay: 6
+
+    - name: Create the admin user and save its token (once)
+      ansible.builtin.shell: |
+        set -e
+        3fs-admin "user-add --root --admin 0 root" > {{ work }}/user-add.out
+        awk '$1=="Token"{print $2}' {{ work }}/user-add.out | sed 's/(.*//' | head -1 > /opt/3fs/etc/token.txt
+        test -s /opt/3fs/etc/token.txt
+        chmod 600 /opt/3fs/etc/token.txt {{ work }}/user-add.out
+      args: { creates: /opt/3fs/etc/token.txt }
+
+    - name: Write the chain table generation script
+      ansible.builtin.copy:
+        dest: "{{ work }}/gen-chains.sh"
+        mode: "0755"
+        content: |
+          #!/bin/bash
+          # Runs inside the 3FS container. Solves data placement, then writes the target and chain files.
+          set -euo pipefail
+          cd {{ work }}
+          rm -rf output
+          python3 {{ dp }}/src/model/data_placement.py -ql -relax -type CR \
+            --num_nodes {{ n_storage }} --replication_factor {{ threefs_replicas }} \
+            --min_targets_per_disk {{ threefs_targets_per_disk }}
+          matrix=$(ls -d output/DataPlacementModel-*/ | head -1)incidence_matrix.pickle
+          python3 {{ dp }}/src/setup/gen_chain_table.py --chain_table_type CR \
+            --node_id_begin {{ first_id }} --node_id_end {{ last_id }} \
+            --num_disks_per_node {{ data_disks_expected }} --num_targets_per_disk {{ threefs_targets_per_disk }} \
+            --target_id_prefix 1 --chain_id_prefix 9 \
+            --incidence_matrix_path "$matrix"
+          test -s output/create_target_cmd.txt
+          wc -l output/create_target_cmd.txt output/generated_chains.csv output/generated_chain_table.csv
+
+    - name: Compute data placement and generate the chain table (once)
+      ansible.builtin.command: 3fs-run bash {{ work }}/gen-chains.sh
+      args: { creates: "{{ work }}/output/generated_chain_table.csv" }
+      register: gen
+
+    - name: Create storage targets, upload chains and the chain table (once)
+      ansible.builtin.shell: |
+        set -e
+        3fs-admin < {{ work }}/output/create_target_cmd.txt > {{ work }}/create-targets.out 2>&1
+        3fs-admin "upload-chains {{ work }}/output/generated_chains.csv"
+        3fs-admin "upload-chain-table --desc {{ threefs_cluster_id }} 1 {{ work }}/output/generated_chain_table.csv"
+        touch {{ work }}/.chains-uploaded
+      args: { creates: "{{ work }}/.chains-uploaded" }
+
+    - name: Wait until every chain is serving
+      ansible.builtin.shell: 3fs-admin list-chains | awk 'NR>1 && NF>3 {n++; if ($0 !~ /SERVING/ || $0 ~ /OFFLINE|SYNCING|WAITING|LASTSRV/) bad++} END {print n+0, bad+0}'
+      register: chains
+      changed_when: false
+      until: chains.stdout.split()[0] | int > 0 and chains.stdout.split()[1] | int == 0
+      retries: 40
+      delay: 6
+
+- name: FUSE client on the control node
+  hosts: control
+  become: true
+  tags: fuse
+  vars:
+    info_dir: "{{ bench_results_dir }}/3fs{{ '' if threefs_profile == 'default' else '-' ~ threefs_profile }}"
+  tasks:
+    - name: Create the mount point
+      ansible.builtin.file: { path: "{{ threefs_mount }}", state: directory, mode: "0755" }
+
+    - name: Install the FUSE client service
+      ansible.builtin.template: { src: ../templates/3fs-service.j2, dest: /etc/systemd/system/3fs-fuse.service, mode: "0644" }
+      vars:
+        svc: fuse
+        volumes: ["{{ fs_mount_root }}:{{ fs_mount_root }}:rshared"]   # rshared: the mount made in the container appears on the host
+        command: /opt/3fs/bin/hf3fs_fuse_main --launcher_cfg /opt/3fs/etc/hf3fs_fuse_main_launcher.toml
+
+    - name: Upload the FUSE client config to mgmtd
+      ansible.builtin.command: 3fs-admin "set-config --type FUSE --file /opt/3fs/etc/hf3fs_fuse_main.toml"
+      changed_when: false
+
+    - name: Start the FUSE client
+      ansible.builtin.systemd: { name: 3fs-fuse, enabled: true, state: started, daemon_reload: true }
+
+    - name: Wait for the mount
+      ansible.builtin.command: findmnt -n {{ threefs_mount }}
+      register: mnt
+      changed_when: false
+      until: mnt.rc == 0
+      retries: 20
+      delay: 3
+
+    - name: Create a benchmark directory owned by the normal user
+      ansible.builtin.file:
+        path: "{{ threefs_mount }}/bench"
+        state: directory
+        owner: "{{ ceph_ssh_user }}"
+        mode: "0755"
+
+    - name: Collect cluster facts for the record
+      ansible.builtin.shell: |
+        echo "===== 3FS commit and image"; podman images --format "{{ '{{.Repository}}:{{.Tag}} {{.Id}}' }}" --filter reference={{ threefs_image }}
+        echo "===== profile"; echo "{{ threefs_profile }}: {{ threefs_tuning | map(attribute='to') | join('; ') }}"
+        echo "===== settings"; echo "transport: RDMA over Soft-RoCE device {{ threefs_rdma_device }}; replicas {{ threefs_replicas }}; chunk {{ threefs_chunk_size }}; stripe {{ threefs_stripe_size }}; targets per disk {{ threefs_targets_per_disk }}"
+        for c in list-nodes list-chain-tables; do echo; echo "===== admin_cli $c"; 3fs-admin $c 2>&1; done
+        echo; echo "===== chains: $(3fs-admin list-chains 2>/dev/null | awk 'NR>1 && NF>3' | wc -l), targets: $(3fs-admin list-targets 2>/dev/null | awk 'NR>1 && NF>3' | wc -l)"
+        echo; echo "===== FoundationDB"; fdbcli --exec status --timeout 20 | grep -E "Storage engine|Redundancy|processes"
+        echo; echo "===== mount"; grep " {{ threefs_mount }} " /proc/mounts; df -h {{ threefs_mount }} | tail -1
+      register: info
+      changed_when: false
+      failed_when: false
+
+    - name: Create the results folder
+      become: false
+      ansible.builtin.file: { path: "{{ info_dir }}", state: directory, mode: "0755" }
+
+    - name: Save cluster facts next to the results
+      become: false
+      ansible.builtin.copy: { dest: "{{ info_dir }}/cluster-info.txt", content: "{{ info.stdout }}\n", mode: "0644" }

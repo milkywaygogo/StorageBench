@@ -1,0 +1,20 @@
+fio: pid=0, err=5/file:filesetup.c:241, func=write, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:241, func=write, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:241, func=write, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:196, func=ftruncate, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:241, func=write, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:241, func=write, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:241, func=write, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:241, func=write, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:241, func=write, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:196, func=ftruncate, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:196, func=ftruncate, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:196, func=ftruncate, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:196, func=ftruncate, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:196, func=ftruncate, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:196, func=ftruncate, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:196, func=ftruncate, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:196, func=ftruncate, error=Input/output error
+fio: pid=0, err=5/file:filesetup.c:196, func=ftruncate, error=Input/output error
+
+fio: terminating on signal 15

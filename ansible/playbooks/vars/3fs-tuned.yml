@@ -1,0 +1,14 @@
+# Tuned 3FS profile for Soft-RoCE. Apply to a fresh deployment:
+#   ansible-playbook playbooks/3fs-teardown.yml -e confirm=yes      (if 3FS is deployed)
+#   ansible-playbook playbooks/3fs-deploy.yml -e @playbooks/vars/3fs-tuned.yml
+# 3FS's defaults assume hardware RDMA: one connection per peer and 1-second RPC timeouts.
+# One Soft-RoCE connection carries only about 1 Gbit/s between these nodes, so with the defaults
+# replication forwards between storage nodes time out under load and writes fail.
+threefs_profile: tuned
+threefs_tuning:
+  - { name: connections per peer,     re: "max_connections = 1$",          to: "max_connections = 16" }
+  - { name: RPC timeout,              re: "default_timeout = '1s'",        to: "default_timeout = '30s'" }
+  - { name: forward retry first wait, re: "retry_first_wait = '100ms'",    to: "retry_first_wait = '1s'" }
+  - { name: forward retry max wait,   re: "retry_max_wait = '1s'",         to: "retry_max_wait = '10s'" }
+  - { name: forward retry total time, re: "retry_total_time = '1min'",     to: "retry_total_time = '10min'" }
+  - { name: client retry total time,  re: "max_retry_time = '1min'",       to: "max_retry_time = '10min'" }

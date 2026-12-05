@@ -116,7 +116,37 @@ ansible-playbook playbooks/beegfs-teardown.yml -e confirm=yes
 
 Only one file system can be deployed at a time: each one takes all 24 data disks.
 
-### 6. Rebuild the database
+### 6. 3FS on Soft-RoCE
+
+3FS needs RDMA. These Azure VMs have none, so it runs over the Soft-RoCE device `rxe0` set up by
+`playbooks/base.yml`. Ubuntu 26.04 is too new to build 3FS natively, so it is built and run in
+an Ubuntu 22.04 container (Podman, host networking, privileged), from the `3FS` submodule.
+
+Build the image once (long: downloads third-party sources and compiles everything):
+
+```bash
+ansible-playbook playbooks/3fs-build.yml
+```
+
+Deploy with the tuned profile, benchmark, remove:
+
+```bash
+ansible-playbook playbooks/3fs-deploy.yml -e @playbooks/vars/3fs-tuned.yml
+ansible-playbook playbooks/bench-fio.yml -e bench_label=3fs-tuned -e bench_dir=/fsbench/3fs/bench
+ansible-playbook playbooks/bench-fio.yml -e bench_label=3fs-tuned-jobs64 -e bench_dir=/fsbench/3fs/bench -e bench_jobs=64 -e bench_file_gb=1
+ansible-playbook playbooks/3fs-teardown.yml -e confirm=yes
+```
+
+Layout: FoundationDB (on one local NVMe disk), mgmtd, meta and the FUSE client on the control
+node; a storage service on each storage node with one XFS file system per data disk; 144
+storage targets in 48 chains of 3 replicas; mounted at `/fsbench/3fs`. Useful commands on any
+node: `sudo 3fs-admin list-nodes`, `sudo 3fs-admin list-chains`, `sudo 3fs-run <command>`.
+
+Use the tuned profile. With 3FS's default settings (one connection per peer, 1 s RPC
+timeouts) writes fail under load on Soft-RoCE; the `3fs` and `3fs-jobs64` result folders
+record that failure and are marked invalid (`NOTE.md`, and `valid = false` in the database).
+
+### 7. Rebuild the database
 
 ```bash
 cd /home/milkyway/src/storage && uv run bench/build_db.py
@@ -231,6 +261,22 @@ How to read this:
 - **Latency:** all summaries use total latency (submit plus completion).
 - BeeGFS 8 warns that no licence is installed. It ran without one for these tests; a free
   community licence needs registering the system with the vendor.
+
+### 3FS on Soft-RoCE, tuned profile, 8 jobs
+
+| Test | 3FS tuned | CephFS default |
+|---|---:|---:|
+| Sequential write, 1 MiB (MiB/s) | 205 | 4,654 |
+| Sequential read, 1 MiB (MiB/s) | 1,060 | 9,434 |
+| Random write, 4 KiB (IOPS) | 482 | 60,740 |
+| Random read, 4 KiB (IOPS) | 11,038 | 227,966 |
+| Random write, one at a time (IOPS) | 52 | 238 |
+| Random read, one at a time (IOPS) | 396 | 771 |
+| Small-file create (files/s) | 292 | 2,441 |
+| Small-file read (files/s) | 2,695 | 4,377 |
+
+These measure 3FS on an emulated RDMA network that carries about 1 Gbit/s per connection
+between these nodes. They are not representative of 3FS on real RDMA hardware.
 
 ## What is and is not in the database
 

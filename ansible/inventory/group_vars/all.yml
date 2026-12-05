@@ -33,3 +33,23 @@ beegfs_mount: "{{ fs_mount_root }}/beegfs"
 beegfs_profile: default            # names the results folder: beegfs (default) or beegfs-<profile>
 beegfs_conn_max_internode: 12      # client: max connections to each server = max requests in flight per server
 beegfs_storage_workers: 12         # storage server: worker threads
+
+# ---- 3FS ----
+threefs_src: "{{ playbook_dir }}/../../3FS"       # the Git submodule
+threefs_stage: /var/tmp/3fs-image-stage           # staging area for the runtime image
+threefs_image: localhost/3fs
+threefs_build_jobs: 96
+threefs_shuffle_method: "g++11"                   # must never change for a deployed cluster
+threefs_cluster_id: fsbench
+threefs_mount: "{{ fs_mount_root }}/3fs"
+threefs_rdma_device: rxe0                         # Soft-RoCE device; the Azure mlx5_0 device cannot do RoCE
+threefs_mgmtd_port: 8000
+threefs_fdb_version: 7.3.63
+threefs_chunk_size: 1048576
+threefs_stripe_size: 16
+threefs_replicas: 3
+threefs_targets_per_disk: 6
+# Tuning: extra text replacements applied to every 3FS config file at first deploy.
+# Empty = 3FS's own defaults. See playbooks/vars/3fs-tuned.yml.
+threefs_profile: default          # names the results folder: 3fs (default) or 3fs-<profile>
+threefs_tuning: []

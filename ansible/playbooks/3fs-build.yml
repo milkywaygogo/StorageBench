@@ -1,0 +1,91 @@
+# Build 3FS inside an Ubuntu 22.04 container and package it as a runtime image.
+#   ansible-playbook playbooks/3fs-build.yml
+# Result: container images localhost/3fs-base:22.04 and localhost/3fs:<commit> (+ :latest) on the
+# control node, and binaries in 3FS/build/bin. The first run takes a long time: it downloads the
+# third-party submodules and compiles everything. Re-runs skip finished steps.
+# Containers use host networking: the host's DNS stub (systemd-resolved) is not reachable from
+# Podman's default container network.
+- name: Build 3FS
+  hosts: control
+  vars:
+    files: "{{ playbook_dir }}/../files/3fs"
+  tasks:
+    - name: Check out third-party submodules
+      ansible.builtin.command: git submodule update --init --recursive --jobs 8
+      args:
+        chdir: "{{ threefs_src }}"
+        creates: "{{ threefs_src }}/third_party/rocksdb/CMakeLists.txt"
+
+    - name: Apply 3FS's patches to third-party code
+      ansible.builtin.command: ./patches/apply.sh
+      args: { chdir: "{{ threefs_src }}" }
+      register: patches
+      changed_when: "'skipping' not in patches.stdout"
+
+    - name: Read the source commit
+      ansible.builtin.command: git rev-parse --short HEAD
+      args: { chdir: "{{ threefs_src }}" }
+      register: commit
+      changed_when: false
+
+    - name: Build the base image (toolchain, FoundationDB client, libfuse, Rust)
+      become: true
+      ansible.builtin.command: podman build --network host --format docker -t localhost/3fs-base:22.04 -f {{ files }}/Containerfile.base {{ files }}
+      register: base_build
+      changed_when: "'Using cache' not in base_build.stdout_lines[-3] | default('')"
+
+    # The whole parent repository is mounted, not just 3FS: 3FS is a Git submodule, so its Git data
+    # lives in the parent's .git directory, and the build runs `git` to stamp the version.
+    - name: Compile 3FS in the container
+      become: true
+      ansible.builtin.command: >-
+        podman run --rm --network host -v {{ threefs_src | realpath | dirname }}:/repo:rw -w /repo/{{ threefs_src | realpath | basename }}
+        localhost/3fs-base:22.04 bash -c
+        "cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++-14 -DCMAKE_C_COMPILER=clang-14
+        -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+        -DSHUFFLE_METHOD={{ threefs_shuffle_method }} &&
+        cmake --build build -j {{ threefs_build_jobs }}"
+      args:
+        creates: "{{ threefs_src }}/build/bin/storage_main"
+
+    - name: Give the build tree back to the normal user
+      become: true
+      ansible.builtin.file:
+        path: "{{ threefs_src }}/build"
+        owner: "{{ ansible_facts.user_id }}"
+        recurse: true
+
+    - name: Prepare the staging directory for the runtime image
+      become: true
+      ansible.builtin.shell: |
+        set -e
+        rm -rf {{ threefs_stage }} && mkdir -p {{ threefs_stage }}/bin
+        for f in {{ threefs_src }}/build/bin/*; do
+          [ -f "$f" ] && [ -x "$f" ] || continue
+          case "$(basename $f)" in test_*|*_test|*_bench|*benchmark*) continue ;; esac
+          strip --strip-debug -o {{ threefs_stage }}/bin/$(basename $f) "$f" 2>/dev/null || cp "$f" {{ threefs_stage }}/bin/
+        done
+        # Shared libraries that 3FS builds itself: jemalloc (needed by meta and storage) and the client API.
+        mkdir -p {{ threefs_stage }}/lib
+        cp -a {{ threefs_src }}/build/third_party/jemalloc/lib/libjemalloc.so* {{ threefs_stage }}/lib/
+        cp -a {{ threefs_src }}/build/src/lib/api/libhf3fs_api_shared.so {{ threefs_stage }}/lib/
+        cp -r {{ threefs_src }}/configs {{ threefs_stage }}/configs
+        cp -r {{ threefs_src }}/deploy {{ threefs_stage }}/deploy
+        ls {{ threefs_stage }}/bin | tr '\n' ' '
+      register: stage
+      changed_when: true
+
+    - name: Build the runtime image
+      become: true
+      ansible.builtin.command: >-
+        podman build --network host --format docker -t {{ threefs_image }}:{{ commit.stdout }} -t {{ threefs_image }}:latest
+        -f {{ files }}/Containerfile.runtime {{ threefs_stage }}
+
+    - name: Show what was built
+      become: true
+      ansible.builtin.command: podman images --format "{{ '{{.Repository}}:{{.Tag}} {{.Size}}' }}" --filter reference=localhost/3fs*
+      register: images
+      changed_when: false
+
+    - ansible.builtin.debug:
+        msg: "{{ images.stdout_lines + ['binaries: ' ~ stage.stdout] }}"

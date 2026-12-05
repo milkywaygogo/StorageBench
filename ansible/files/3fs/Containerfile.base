@@ -1,0 +1,33 @@
+# Build and runtime environment for 3FS: Ubuntu 22.04 with the toolchain 3FS expects (clang-14).
+# Based on 3FS's own dockerfile/dev.dockerfile, plus RDMA userspace and tools needed at run time.
+# The hosts run Ubuntu 26.04, whose compilers and libraries are too new for 3FS's pinned sources,
+# so 3FS is both built and run inside this image.
+FROM docker.io/library/ubuntu:22.04
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git wget curl ca-certificates pkg-config \
+      clang-format-14 clang-14 clang-tidy-14 lld-14 \
+      build-essential meson ninja-build gcc-12 g++-12 cmake autoconf automake libtool \
+      google-perftools libaio-dev libboost-all-dev libdouble-conversion-dev libdwarf-dev \
+      libgflags-dev libgmock-dev libgoogle-glog-dev libgoogle-perftools-dev libgtest-dev \
+      liblz4-dev liblzma-dev libssl-dev libunwind-dev libuv1-dev libevent-dev libnuma-dev \
+      libibverbs-dev librdmacm-dev ibverbs-providers ibverbs-utils rdma-core rdmacm-utils \
+      iproute2 iputils-ping procps kmod udev xfsprogs fio less vim-tiny \
+      python3 python3-pip python3-dev \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+ARG FDB_VERSION=7.3.63
+RUN wget -q "https://github.com/apple/foundationdb/releases/download/${FDB_VERSION}/foundationdb-clients_${FDB_VERSION}-1_amd64.deb" \
+    && dpkg -i foundationdb-clients_${FDB_VERSION}-1_amd64.deb && rm foundationdb-clients_*.deb
+
+ARG LIBFUSE_VERSION=3.16.2
+# useroot=false: skip creating /dev/fuse and setuid bits, which a container build may not do.
+RUN wget -qO- "https://github.com/libfuse/libfuse/releases/download/fuse-${LIBFUSE_VERSION}/fuse-${LIBFUSE_VERSION}.tar.gz" | tar -xzf - -C /tmp \
+    && cd /tmp/fuse-${LIBFUSE_VERSION} && mkdir build && cd build \
+    && meson setup .. -Ddefault_library=both -Duseroot=false && ninja && ninja install \
+    && ldconfig && rm -rf /tmp/fuse-${LIBFUSE_VERSION}
+
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+ENV PATH="/root/.cargo/bin:${PATH}"
+RUN git config --global --add safe.directory '*'

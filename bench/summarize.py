@@ -31,5 +31,10 @@ for d in sys.argv[1:]:
     print("| test | op | MiB/s | IOPS | mean lat (ms) | p99 lat (ms) |")
     print("|---|---|---:|---:|---:|---:|")
     for f in files:
-        for name, side, bw, iops, mean, p99 in row(f):
+        try:
+            rows = row(f)
+        except (ValueError, KeyError, IndexError):
+            print(f"| {f.stem} | - | failed: no fio JSON | | | |")
+            continue
+        for name, side, bw, iops, mean, p99 in rows:
             print(f"| {name} | {side} | {bw:,.0f} | {iops:,.0f} | {mean:.2f} | {'n/a' if p99 != p99 else f'{p99:.2f}'} |")

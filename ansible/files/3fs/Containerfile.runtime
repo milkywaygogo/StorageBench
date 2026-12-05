@@ -1,0 +1,10 @@
+# 3FS binaries, default configs and deployment scripts on top of the build environment.
+# Build context is a staging directory prepared by playbooks/3fs-build.yml.
+FROM localhost/3fs-base:22.04
+COPY bin/ /opt/3fs/bin/
+COPY lib/ /opt/3fs/lib/
+RUN echo /opt/3fs/lib > /etc/ld.so.conf.d/3fs.conf && ldconfig
+COPY configs/ /opt/3fs/etc/
+COPY deploy/ /opt/3fs/deploy/
+RUN pip3 install --no-cache-dir -r /opt/3fs/deploy/data_placement/requirements.txt
+ENV PATH="/opt/3fs/bin:${PATH}"

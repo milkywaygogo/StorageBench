@@ -1,0 +1,19 @@
+# Managed by Ansible (playbooks/3fs-deploy.yml). 3FS {{ svc }} running in a container.
+[Unit]
+Description=3FS {{ svc }}
+Requires=network-online.target
+After=network-online.target softroce.service
+
+[Service]
+Type=simple
+TimeoutStopSec=5m
+ExecStartPre=-/usr/bin/podman rm -f 3fs-{{ svc }}
+ExecStart=/usr/bin/podman run --rm --name 3fs-{{ svc }} --network host --privileged \
+  --ulimit nofile=1000000:1000000 --ulimit memlock=-1:-1 \
+  -v /opt/3fs/etc:/opt/3fs/etc -v /var/log/3fs:/var/log/3fs{% for v in volumes | default([]) %} -v {{ v }}{% endfor %} \
+  {{ threefs_image }}:latest {{ command }}
+ExecStop=/usr/bin/podman stop -t 120 3fs-{{ svc }}
+Restart=no
+
+[Install]
+WantedBy=multi-user.target
